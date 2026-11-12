@@ -4,6 +4,7 @@ use actix_web::{HttpResponse, ResponseError, http::StatusCode};
 use thiserror::Error;
 
 use crate::common::response::ApiResponse;
+use crate::database::DbError;
 
 /// Application-level error type with HTTP status mapping.
 ///
@@ -22,7 +23,7 @@ pub enum AppError {
     #[error("{0}")]
     Internal(String),
     #[error("database error: {0}")]
-    Database(#[from] mongodb::error::Error),
+    Database(#[from] DbError),
 }
 
 impl ResponseError for AppError {

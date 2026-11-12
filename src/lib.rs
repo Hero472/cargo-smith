@@ -7,7 +7,7 @@ pub(crate) mod commands;
 pub(crate) mod templates;
 pub(crate) mod auth;
 pub(crate) mod utils;
-pub(crate) mod database;
+pub mod database;
 pub mod common;
 pub(crate) mod config;
 
@@ -18,7 +18,7 @@ pub use common::middleware::jwt::JwtMiddleware;
 pub use common::middleware::interceptor::ApiInterceptor;
 
 // Database
-pub use database::mongo::{Db, MongoCollection};
+pub use database::{Db, DbError, MongoRepository, Repository};
 
 // Errors & Responses
 pub use common::errors::AppError;
