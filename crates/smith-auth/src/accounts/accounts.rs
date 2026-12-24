@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use super::config::AccountsConfig;
-use super::email::EmailSender;
 use super::limiter::{Limiter, LoginLimiter};
 use super::mailer::Mailer;
+use super::messages::EmailSender;
 use super::registration::Registration;
 use super::validation;
 use crate::auth::password;
@@ -58,8 +58,8 @@ impl Accounts {
         }
     }
 
-    /// Lets users verify their email. Needed by
-    /// [`send_verification`](Self::send_verification) and the functions around it.
+    /// Lets users verify their email and reset a forgotten password, with links sent
+    /// through `mailer`.
     pub fn with_email(
         mut self,
         verifications: impl VerificationStore,
@@ -233,6 +233,7 @@ impl Accounts {
     }
 
     /// Changes a password and ends all logins of the user, including the current one.
+    /// After [`with_email`](Self::with_email), it also tells the user by email.
     ///
     /// Wrong current passwords count towards the login limit of the account.
     pub async fn change_password(
@@ -255,7 +256,8 @@ impl Accounts {
             .users
             .update(user_id, UserChange::Password(hash))
             .await?;
-        self.logout_everywhere(user_id).await
+        self.logout_everywhere(user_id).await?;
+        self.password_changed(&user).await
     }
 
     /// Blocks a user and ends all their logins. Returns `false` if there is no such user.

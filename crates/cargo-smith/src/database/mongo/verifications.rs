@@ -24,7 +24,7 @@ struct VerificationDocument {
     purpose: String,
     email: String,
     token_hash: String,
-    code_hash: String,
+    code_hash: Option<String>,
     code_attempts: u32,
     sent_at: DateTime,
     expires_at: DateTime,

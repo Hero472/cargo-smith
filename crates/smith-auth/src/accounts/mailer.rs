@@ -34,8 +34,17 @@ pub enum Message {
         /// minutes.
         code: String,
     },
-    /// Someone registered with the email of an existing account. Suggest to log in,
-    /// and say to ignore the email if it was someone else.
+    /// Lets the user choose a new password. Say to ignore the email if they did not
+    /// ask for it.
+    ResetPassword {
+        /// For a link to a page of yours that asks for a new password and passes both
+        /// to [`reset_password`](crate::Accounts::reset_password). Works for an hour.
+        token: String,
+    },
+    /// The password was changed. Say what to do if it was someone else: reset it.
+    PasswordChanged,
+    /// Someone registered with the email of an existing account. Suggest to log in
+    /// or to reset the password, and say to ignore the email if it was someone else.
     ///
     /// Sent instead of an error, which would tell strangers who has an account.
     AlreadyRegistered,

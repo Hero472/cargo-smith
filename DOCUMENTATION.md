@@ -160,6 +160,8 @@ Generated projects have these routes:
 | `POST /auth/refresh` | `refresh_token` | Public, JWT only |
 | `POST /auth/verify-email` | `password` and `token`, or `password`, `email` and `code` | Public |
 | `POST /auth/verify-email/resend` | `email` | Public |
+| `POST /auth/forgot-password` | `email` | Public |
+| `POST /auth/reset-password` | `token`, `new_password` | Public |
 | `GET /auth/me` | | |
 | `PUT /auth/password` | `current_password`, `new_password` | |
 | `POST /auth/logout` | | Ends this login |
@@ -188,6 +190,20 @@ that only prints them. Replace it before going to production.
   the account with them. A wrong password does not use up the link.
 - With `verified_email_required` in `AccountsConfig`, users cannot log in before verifying. It is off
   by default, but on in generated projects (`VERIFIED_EMAIL_REQUIRED`).
+
+### Forgotten passwords
+
+```rust
+accounts.request_password_reset("ana@example.com", ip).await?;
+accounts.reset_password(&token, "battery staple").await?;
+```
+
+- The link works once, for an hour. An address gets at most one a minute and three an hour.
+- Link to a page that asks for a new password and posts it with the token.
+- A reset ends all logins, lifts the limit on failed logins, and verifies the email. If someone else
+  registered with an email, its owner recovers it this way.
+- Users get an email whenever their password changes, and links sent before stop working.
+- There is no code to type in. Trying a few codes on many accounts would eventually open one.
 
 ### Hiding who has an account
 

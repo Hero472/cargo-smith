@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/auth/logout-all`, and create the first admin from `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
 - Email verification with a link or a code, confirmed with the password, sent through your own `Mailer`. When it is required, as
   in generated projects, strangers cannot find out whether an email has an account.
+- Password reset with a link by email, and an email whenever a password changes.
 - Registrations, requests for emails and code attempts are limited per IP address.
 - Users can be blocked until a date.
 - Failed logins are limited per account and per IP address.

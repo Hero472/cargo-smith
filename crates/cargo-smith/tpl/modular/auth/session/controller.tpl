@@ -6,7 +6,7 @@ use cargo_smith::{
     ValidatedJson, client_ip,
 };
 
-use super::model::{ChangePassword, LoginRequest, RegisterRequest, ResendRequest, VerifyEmailRequest};
+use super::model::{ChangePassword, LoginRequest, RegisterRequest, EmailRequest, ResetPassword, VerifyEmailRequest};
 
 /// The client's address, to limit repeated requests.
 fn ip(req: &HttpRequest) -> Option<IpAddr> {
@@ -34,7 +34,7 @@ pub async fn register(
 pub async fn resend_verification(
     req: HttpRequest,
     accounts: web::Data<Accounts>,
-    body: ValidatedJson<ResendRequest>,
+    body: ValidatedJson<EmailRequest>,
 ) -> Result<impl Responder, AppError> {
     accounts.resend_verification(&body.into_inner().email, ip(&req)).await?;
     Ok(ApiResponse::<()>::success(
@@ -56,6 +56,28 @@ pub async fn verify_email(
         }
     }
     Ok(ApiResponse::<()>::success("email verified"))
+}
+
+/// The answer is the same whether or not the email belongs to an account.
+pub async fn forgot_password(
+    req: HttpRequest,
+    accounts: web::Data<Accounts>,
+    body: ValidatedJson<EmailRequest>,
+) -> Result<impl Responder, AppError> {
+    accounts.request_password_reset(&body.into_inner().email, ip(&req)).await?;
+    Ok(ApiResponse::<()>::success(
+        "if this email has an account, a message is on its way",
+    ))
+}
+
+/// Logs the user out everywhere, so they have to log in with the new password.
+pub async fn reset_password(
+    accounts: web::Data<Accounts>,
+    body: ValidatedJson<ResetPassword>,
+) -> Result<impl Responder, AppError> {
+    let ResetPassword { token, new_password } = body.into_inner();
+    accounts.reset_password(&token, &new_password).await?;
+    Ok(ApiResponse::<()>::success("password changed, log in again"))
 }
 
 pub async fn login(

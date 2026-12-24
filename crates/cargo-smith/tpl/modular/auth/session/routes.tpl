@@ -13,6 +13,8 @@ pub fn init(cfg: &mut web::ServiceConfig, accounts: &Accounts, session: &Session
                 "/verify-email/resend",
                 web::post().to(controller::resend_verification),
             )
+            .route("/forgot-password", web::post().to(controller::forgot_password))
+            .route("/reset-password", web::post().to(controller::reset_password))
             // The routes below need a valid session.
             .service(
                 web::scope("")

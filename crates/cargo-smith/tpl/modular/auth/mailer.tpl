@@ -27,7 +27,16 @@ fn text(email: &Email) -> Result<String, MailError> {
         Message::AlreadyRegistered => Ok(format!(
             "Hi {name}, someone tried to register with your email, but you already have\n\
              an account. If it was you, log in at {app_url}\n\
-             If not, ignore this email."
+             or choose a new password there. If not, ignore this email."
+        )),
+        Message::ResetPassword { token } => Ok(format!(
+            "Hi {name}, choose a new password with this link:\n\
+             {app_url}/reset-password?token={token}\n\
+             If you did not ask for this, ignore this email."
+        )),
+        Message::PasswordChanged => Ok(format!(
+            "Hi {name}, your password was changed.\n\
+             If it was not you, choose a new one now at {app_url}"
         )),
         _ => Err(MailError("no text for this message".to_string())),
     }

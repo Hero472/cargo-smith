@@ -31,9 +31,17 @@ pub struct ChangePassword {
 }
 
 #[derive(Deserialize, Validate)]
-pub struct ResendRequest {
+pub struct EmailRequest {
     #[validate(length(min = 1))]
     pub email: String,
+}
+
+#[derive(Deserialize, Validate)]
+pub struct ResetPassword {
+    #[validate(length(min = 1))]
+    pub token: String,
+    #[validate(length(min = 1))]
+    pub new_password: String,
 }
 
 /// Either the token from the link, or the email and the code. The password proves

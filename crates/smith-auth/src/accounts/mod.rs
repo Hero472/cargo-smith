@@ -7,6 +7,8 @@ pub mod cookie;
 mod email;
 pub mod limiter;
 pub mod mailer;
+mod messages;
+mod password_reset;
 pub mod registration;
 mod sessions;
 mod tokens;
@@ -16,10 +18,58 @@ pub use accounts::Accounts;
 
 #[cfg(test)]
 pub(crate) mod test_utils {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use actix_web::rt;
+    use async_trait::async_trait;
+
     use super::Accounts;
+    use super::mailer::{Email, MailError, Mailer, Message};
+    use crate::common::lock;
     use crate::{MemorySessions, MemoryUsers, NewUser, Registration, UserRecord};
 
     pub const PASSWORD: &str = "correct horse";
+    /// The email of `registration("ana", ...)`.
+    pub const EMAIL: &str = "ana@example.com";
+
+    /// Keeps the emails instead of sending them. All must be for Ana.
+    #[derive(Clone, Default)]
+    pub struct Inbox(Arc<Mutex<Vec<Email>>>);
+
+    #[async_trait]
+    impl Mailer for Inbox {
+        async fn send(&self, email: Email) -> Result<(), MailError> {
+            lock(&self.0).push(email);
+            Ok(())
+        }
+    }
+
+    impl Inbox {
+        /// Waits for the message number `count`, which is sent in the background.
+        pub async fn wait_for(&self, count: usize) -> Email {
+            for _ in 0..1000 {
+                if let Some(email) = lock(&self.0).get(count - 1) {
+                    assert_eq!((&*email.to, &*email.username), (EMAIL, "ana"));
+                    return email.clone();
+                }
+                rt::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("message {count} did not arrive");
+        }
+
+        /// The token and code of a message to verify an email.
+        pub async fn secrets(&self, count: usize) -> (String, String) {
+            match self.wait_for(count).await.message {
+                Message::VerifyEmail { token, code } => (token, code),
+                _ => panic!("message {count} does not verify an email"),
+            }
+        }
+
+        pub fn count(&self) -> usize {
+            lock(&self.0).len()
+        }
+    }
 
     pub fn accounts() -> Accounts {
         Accounts::new(MemoryUsers::default(), MemorySessions::default())
