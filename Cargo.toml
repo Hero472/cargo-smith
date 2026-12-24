@@ -1,65 +1,26 @@
-[package]
-name = "cargo-smith"
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
 version = "0.5.0"
 edition = "2024"
-rust-version = "1.85"
-description = "NestJS-inspired code generator for Rust web applications"
+rust-version = "1.88"
 license = "MIT"
 authors = ["Pedro Herrera"]
 repository = "https://github.com/Hero472/cargo-smith"
-readme = "README.md"
-keywords = ["actix", "web", "scaffolding", "cli", "generator"]
-categories = ["command-line-utilities", "web-programming", "development-tools"]
-exclude = [
-    ".env",
-    ".env.*",
-    "*.key",
-    "secrets/",
-    "config/local.toml",
-]
-include = [
-    "src/**/*",
-    "tpl/**/*",
-    "Cargo.toml",
-    "README.md",
-]
 
-[[bin]]
-name = "cargo-smith"
-path = "src/main.rs"
-
-[dependencies]
-clap = { version = "4.6", features = ["derive"] }
-tokio = { version = "1.50", features = ["full"] }
-anyhow = "1.0.102"
+[workspace.dependencies]
+smith-auth = { version = "0.5.0", path = "crates/smith-auth" }
+actix-web = "4.13"
+chrono = "0.4.44"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.149"
 thiserror = "2.0.18"
-bcrypt = "0.19.0"
-pbkdf2 = "0.12"
 tracing = "0.1"
-chrono = "0.4.44"
-jsonwebtoken = "9.3.1"
-base64 = "0.22.1"
-sha2 = "0.10.9"
-aes-gcm = "0.10"
-hex = "0.4.3"
-actix-web = "4.13.0"
-actix-service = "2.0"
-futures = "0.3.32"
-async-trait = "0.1.89"
-toml = "0.9.8"
-dialoguer = "0.12.0"
-url = "2.5.8"
-mongodb = "3.5.2"
-validator = { version = "0.20", features = ["derive"] }
-dotenvy = "0.15.7"
-strum = {version = "0.28.0", features = ["derive"]}
-const_format = "0.2.35"
 
-[lints.clippy]
-correctness = "deny"
-suspicious = "warn"
-style = "warn"
-complexity = "warn"
-perf = "warn"
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+correctness = { level = "deny", priority = -1 }

@@ -1,0 +1,2 @@
+# Templates are embedded in the binary, so line endings must not depend on the checkout.
+* text=auto eol=lf
