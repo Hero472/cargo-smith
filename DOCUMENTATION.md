@@ -4,7 +4,7 @@ Generated projects already depend on this library. To use it in another Actix We
 the CLI:
 
 ```toml
-cargo-smith = { version = "0.5", default-features = false }
+cargo-smith = { version = "0.6", default-features = false }
 ```
 
 If you only need authentication, depend on [`smith-auth`](crates/smith-auth) instead.
@@ -47,7 +47,7 @@ async fn get_user(repo: Repo, id: web::Path<String>) -> Result<impl Responder, A
 | `Forbidden` | 403 |
 | `NotFound` | 404 |
 | `Internal` | 500 |
-| `Auth(AuthError)` | 401, 403 or 500 |
+| `Auth(AuthError)` | 400, 401, 403, 409, 429 or 500 |
 | `Database(DbError)` | 400 for an invalid ID, 404 for not found, otherwise 500 |
 
 Clients see only `internal server error` for a 500. The details go to the log.
@@ -83,6 +83,8 @@ Models use string IDs. MongoDB stores them as native `ObjectId`s:
 pub id: Option<String>,
 ```
 
+Generated update requests keep fields that were not sent. For optional fields, `null` clears the value.
+
 `update` sets the fields that are serialized, and leaves other stored fields untouched. For other
 queries, `repository.collection()` returns the MongoDB driver's collection.
 
@@ -113,16 +115,123 @@ async fn list(repo: Repo, query: web::Query<PaginationQuery>) -> Result<impl Res
 Clients control these parameters, so fields you did not list are ignored. The response holds
 `items` and `meta` (`total`, `page`, `limit`, `total_pages`, `has_next`).
 
-## Authentication
+## Accounts
+
+`Accounts` registers users and logs them in. It needs a place to keep users and logins:
+
+```rust
+let accounts = Accounts::new(MongoUsers::new(&db).await?, MongoSessions::new(&db).await?);
+
+let registration = Registration {
+    username: "ana".into(),
+    email: Some("ana@example.com".into()),
+    password: "correct horse".into(),
+};
+accounts.register(registration, client_ip(&req, false)).await?; // always the `user` role
+let user = accounts.login("ana", "correct horse", client_ip(&req, false)).await?;
+accounts.change_password(&user.id, "correct horse", "battery staple").await?;
+accounts.logout_everywhere(&user.id).await?;
+
+accounts.block(&user.id, None, Some("spam")).await?; // or Some(date) instead of None
+accounts.unblock(&user.id).await?;
+accounts.delete_user(&user.id).await?;
+```
+
+- MongoDB keeps them in `auth_users` and `auth_sessions`. For another database, implement
+  `UserStore` and `SessionStore` from `smith_auth`.
+- Usernames and emails are unique and ignore case. Users can log in with either. Usernames are 3 to
+  64 ASCII letters, digits or `. _ - +`. Passwords have at least 8 characters and at most 72 bytes.
+- Do not trust an email until `email_verified_at` is set. See [email verification](#email-verification).
+- Blocking or deleting a user ends their logins. A JWT access token still works until it expires.
+- `create_user` also takes a role. Generated projects use it to create the first admin from
+  `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+- Changing a password ends all logins of that user.
+- After 10 failed logins for an account, or 50 from one IP address, `login` answers 429 until 15
+  minutes have passed since the first. One IP address can also register, ask for emails and try
+  codes 30 times in 15 minutes. Change this and other settings with `Accounts::with_config`.
+  Counts are kept in memory, per server process.
+
+Generated projects have these routes:
+
+| Route | Body | |
+|---|---|---|
+| `POST /auth/register` | `username`, `email`, `password` | Public |
+| `POST /auth/login` | `username` (or email), `password` | Public |
+| `POST /auth/refresh` | `refresh_token` | Public, JWT only |
+| `POST /auth/verify-email` | `token`, or `email` and `code` | Public |
+| `POST /auth/verify-email/resend` | `email` | Public |
+| `GET /auth/me` | | |
+| `PUT /auth/password` | `current_password`, `new_password` | |
+| `POST /auth/logout` | | Ends this login |
+| `POST /auth/logout-all` | | Ends all logins |
+
+## Email verification
+
+```rust
+let accounts = accounts.with_email(MongoVerifications::new(&db).await?, my_mailer);
+
+accounts.register(registration, ip).await?;             // sends the first message
+accounts.resend_verification("ana@example.com", ip).await?;
+accounts.verify_email(&token).await?;                   // from the link, or
+accounts.verify_email_code("ana@example.com", "123456", ip).await?;
+```
+
+`my_mailer` implements `Mailer`, which receives the address, the link's token and the code, and sends
+them however you like. Generated projects have a `ConsoleMailer` in `src/features/auth/mailer.rs`
+that only prints them. Replace it before going to production.
+
+- The link works for 24 hours and the code for 10 minutes. Both work once. Only the last
+  code works, and five wrong ones cancel it. Links are not affected by either.
+- An address gets at most one message a minute and five a day.
+- Link to a page with a confirm button that posts the token. Mail scanners open links by themselves.
+- With `verified_email_required` in `AccountsConfig`, users cannot log in before verifying. It is off
+  by default, but on in generated projects (`VERIFIED_EMAIL_REQUIRED`).
+
+### Hiding who has an account
+
+With `verified_email_required`, strangers cannot ask whether an email has an account:
+
+- `register` returns `None` for a taken email instead of an error, and tells its owner by email.
+  Answer the same as for a new user.
+- `login` does not say whether the account, the password or the verification is the problem.
+- Emails are sent after answering, and passwords and codes are always checked against some hash, so
+  the time to answer does not tell either.
+
+Without it, new users can log in at once, so `register` has to report a taken email. Usernames are
+public: `register` always reports a taken one.
+
+## Sessions
+
+`accounts.start_session(&user, ttl)` returns a random token for a cookie, which
+`SessionConfig::cookie` builds. The database only stores its hash. `SessionMiddleware` answers 401
+unless the request has a valid cookie, and reads the session and user on every request.
+
+Browsers also send cookies with requests made by other websites. `CrossOriginProtection` rejects
+those with 403, so wrap the whole app in it. Generated projects do, and accept the sites listed in
+`ALLOWED_ORIGINS`. `GET` requests are not checked, so they must never change data.
+
+A frontend on another origin has to send credentials, for example
+`fetch(url, { credentials: "include" })`. It must share the API's domain (`app.example.com` and
+`api.example.com`), because the cookie is `SameSite=Lax`.
+
+## Tokens
 
 `AuthService` signs and verifies tokens. `AuthService::from_env()` reads `JWT_SECRET`, and
 optionally `ENCRYPTION_KEY` for `encrypt` and `decrypt`. It fails if the secret is missing or
 shorter than 32 bytes.
 
 ```rust
-let tokens = auth.token_pair(&user.id, &user.username, &DefaultRoles::User)?;
-let tokens = auth.refresh(&tokens.refresh_token)?;
+let tokens = accounts.issue_tokens(&auth, &user).await?;
+let tokens = accounts.refresh_tokens(&auth, &tokens.refresh_token).await?;
 ```
+
+Access tokens last 15 minutes and refresh tokens 7 days. Each refresh token works once: if one is
+used again, it may have been stolen, and that login ends. Clients must store the new refresh token.
+If the reply got lost, they can retry with the previous one for 30 seconds. Logging out stops refreshing, while an access token
+already issued works until it expires.
+
+Without a user store, `auth.token_pair(...)`, `auth.guest_token_pair(...)` and `auth.refresh(...)`
+issue stateless tokens. Those cannot be revoked.
 
 `JwtMiddleware` answers 401 unless the request has a valid access token in
 `Authorization: Bearer <token>`. WebSocket upgrades may use `?token=` instead. Wrap the scope to
@@ -148,17 +257,18 @@ web::scope("/api").wrap(JwtMiddleware::new(auth.clone()))
 
 ### Role guards
 
-Guards are handler parameters, and need `JwtMiddleware` on the route. They answer 403 when the
+Guards are handler parameters, and need `JwtMiddleware` or `SessionMiddleware` on the route. They answer 403 when the
 role does not match.
 
 | Guard | Accepts |
 |---|---|
-| `RequireAuth` | Any valid token |
-| `RequireAnyRole` | Any token with a role |
+| `RequireAuth` | Anyone logged in |
+| `RequireAnyRole` | Anyone with a role |
 | `RequireAdmin`, `RequireUser`, `RequireGuest` | That role |
 | `AuthGuard<AnyOf<(Admin, User)>>` | Any of the listed roles |
 
-Import `GuardClaims` for `guard.user_id()`, `guard.username()` and `guard.has_role(...)`.
+A guard gives access to the `CurrentUser`: `guard.id`, `guard.username`, `guard.role`,
+`guard.is_admin()` and `guard.has_role(...)`. It is the same for tokens and sessions.
 
 ### Custom roles
 
@@ -175,8 +285,8 @@ define_custom_roles! {
 create_auth_aliases! { EditorRole => RequireEditor }
 ```
 
-This defines the enum `AppRoles`, which you pass to `token_pair`, and the guard `RequireEditor`.
-Role names in tokens are the lowercase variant names, such as `editor`.
+This defines the enum `AppRoles`, which you pass to `create_user` or `token_pair`, and the guard `RequireEditor`.
+Stored role names are the lowercase variant names, such as `editor`.
 
 ## Request logging
 

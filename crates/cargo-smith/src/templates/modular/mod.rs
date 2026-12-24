@@ -5,12 +5,15 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::{ProjectOptions, Template};
-use crate::naming::FeatureName;
+use crate::templates::fields::Field;
+use crate::utils::FeatureName;
 
+mod auth;
 mod feature;
 mod generate;
 mod registry;
 
+/// Modular Actix Web structure organized by features.
 pub struct ModularTemplate;
 
 impl Template for ModularTemplate {
@@ -18,7 +21,7 @@ impl Template for ModularTemplate {
         generate::run(project_name, options)
     }
 
-    fn add_feature(&self, root: &Path, name: &FeatureName) -> Result<()> {
-        feature::run(root, name)
+    fn add_feature(&self, root: &Path, name: &FeatureName, fields: &[Field]) -> Result<()> {
+        feature::run(root, name, fields)
     }
 }

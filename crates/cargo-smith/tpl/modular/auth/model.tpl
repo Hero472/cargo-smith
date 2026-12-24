@@ -1,9 +1,21 @@
-use cargo_smith::DefaultRoles;
 use serde::Deserialize;
 use validator::Validate;
 
+// `cargo_smith::Accounts` checks new usernames, emails and passwords.
+
+#[derive(Deserialize, Validate)]
+pub struct RegisterRequest {
+    #[validate(length(min = 1))]
+    pub username: String,
+    #[validate(email)]
+    pub email: String,
+    #[validate(length(min = 1))]
+    pub password: String,
+}
+
 #[derive(Deserialize, Validate)]
 pub struct LoginRequest {
+    /// The username or the email.
     #[validate(length(min = 1))]
     pub username: String,
     #[validate(length(min = 1))]
@@ -11,14 +23,23 @@ pub struct LoginRequest {
 }
 
 #[derive(Deserialize, Validate)]
-pub struct RefreshRequest {
+pub struct ChangePassword {
     #[validate(length(min = 1))]
-    pub refresh_token: String,
+    pub current_password: String,
+    #[validate(length(min = 1))]
+    pub new_password: String,
 }
 
-/// An authenticated user.
-pub struct Account {
-    pub id: String,
-    pub username: String,
-    pub role: DefaultRoles,
+#[derive(Deserialize, Validate)]
+pub struct ResendRequest {
+    #[validate(length(min = 1))]
+    pub email: String,
+}
+
+/// Either the token from the link, or the email and the code.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum VerifyEmailRequest {
+    Link { token: String },
+    Code { email: String, code: String },
 }

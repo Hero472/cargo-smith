@@ -19,8 +19,7 @@ pub async fn create(
 ) -> Result<{{type}}, DbError> {
     let item = {{type}} {
         id: None,
-        name: data.name,
-    };
+{{construct}}    };
     repo.create(&item).await
 }
 
@@ -32,10 +31,7 @@ pub async fn update(
     let Some(mut item) = repo.find_by_id(id).await? else {
         return Ok(None);
     };
-    if let Some(name) = data.name {
-        item.name = name;
-    }
-    let updated = repo.update(id, &item).await?;
+{{assign}}    let updated = repo.update(id, &item).await?;
     Ok(updated.then_some(item))
 }
 

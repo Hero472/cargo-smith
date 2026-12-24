@@ -24,7 +24,7 @@ cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:dialoguer", "dep:toml"]
 
 [dependencies]
 actix-web.workspace = true
-async-trait = "0.1.89"
+async-trait.workspace = true
 dotenvy = "0.15.7"
 futures = "0.3.32"
 mongodb = "3.5.2"

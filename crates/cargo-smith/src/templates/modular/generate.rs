@@ -2,83 +2,64 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::registry;
-use crate::manifest::Manifest;
-use crate::naming::to_snake_case;
-use crate::templates::contents::{common, modular};
-use crate::templates::{ProjectOptions, TemplateType, engine};
+use super::auth;
+use crate::templates::contents::common;
+use crate::templates::contents::modular::{self, server};
+use crate::templates::template_engine::TemplateEngine;
+use crate::templates::types::CargoSmith;
+use crate::templates::{AuthMode, ProjectOptions, TemplateType};
+use crate::utils::to_snake_case;
 
 pub fn run(project_name: &str, options: ProjectOptions) -> Result<()> {
     let root = Path::new(project_name);
-    let version = env!("CARGO_PKG_VERSION");
-    let source = if options.local {
-        let path = env!("CARGO_MANIFEST_DIR").replace('\\', "/");
-        format!("path = \"{path}\"")
-    } else {
-        format!("version = \"{version}\"")
-    };
     let crate_name = to_snake_case(project_name);
-    let mut values = vec![
+    let source = library_source(options.local);
+    let values = [
         ("name", project_name),
         ("crate_name", crate_name.as_str()),
         ("cargo_smith_source", source.as_str()),
     ];
 
-    let server = if options.auth {
-        modular::SERVER_AUTH
-    } else {
-        modular::SERVER
+    // 1. Files every project has
+    let (server, cors) = match options.auth {
+        None => (server::SERVER, server::CORS),
+        Some(AuthMode::Jwt) => (server::SERVER_JWT, server::CORS),
+        Some(AuthMode::Session) => (server::SERVER_SESSION, server::CORS_SESSION),
     };
-    let mut features = modular::FEATURE_MOD.to_string();
-    let mut env = common::ENV.to_string();
-    if options.auth {
-        features = registry::add_module(&features, "auth")?;
-        env.push_str(common::ENV_AUTH);
+    let files = [
+        ("Cargo.toml", common::CARGO_TOML),
+        (".gitignore", common::GITIGNORE),
+        ("src/main.rs", modular::MAIN),
+        ("src/lib.rs", modular::LIB),
+        ("src/server/mod.rs", server::MOD),
+        ("src/server/server.rs", server),
+        ("src/server/cors.rs", cors),
+        ("src/server/config.rs", server::CONFIG),
+        ("src/utils/mod.rs", modular::UTILS),
+        ("src/features/mod.rs", modular::FEATURE_MOD),
+    ];
+    TemplateEngine::write_files(root, &files, &values)?;
+
+    // 2. Accounts and login, or just the example environment
+    let mut features = vec![];
+    if let Some(mode) = options.auth {
+        auth::run(root, mode, &values)?;
+        features.push("auth".to_string());
+    } else {
+        TemplateEngine::write_files(root, &[(".env.example", common::env::BASE)], &values)?;
     }
 
-    engine::write_files(
-        root,
-        &[
-            ("Cargo.toml", common::CARGO_TOML),
-            (".gitignore", common::GITIGNORE),
-            ("src/main.rs", modular::MAIN),
-            ("src/lib.rs", modular::LIB),
-            ("src/server.rs", server),
-            ("src/utils/mod.rs", modular::UTILS),
-            ("src/features/mod.rs", &features),
-        ],
-        &values,
-    )?;
+    // 3. Format, and remember what was generated
+    TemplateEngine::format(&[root.join("src/main.rs"), root.join("src/lib.rs")]);
+    CargoSmith::new(project_name, &TemplateType::Modular.to_string(), features).save(root)
+}
 
-    // The example file is committed, so only `.env` gets real secrets.
-    let example = [("jwt_secret", ""), ("dev_password", "")];
-    engine::write_files(
-        root,
-        &[(".env.example", &env)],
-        &[&values[..], &example].concat(),
-    )?;
-
-    let mut generated = vec![];
-    if options.auth {
-        let jwt_secret = cargo_smith::generate_secret();
-        let dev_password = cargo_smith::generate_secret();
-        values.push(("jwt_secret", &jwt_secret));
-        values.push(("dev_password", &dev_password));
-        engine::write_files(
-            root,
-            &[
-                (".env", &env),
-                ("src/features/auth/mod.rs", modular::auth::MOD),
-                ("src/features/auth/controller.rs", modular::auth::CONTROLLER),
-                ("src/features/auth/service.rs", modular::auth::SERVICE),
-                ("src/features/auth/model.rs", modular::auth::MODEL),
-                ("src/features/auth/routes.rs", modular::auth::ROUTES),
-            ],
-            &values,
-        )?;
-        generated.push("auth".to_string());
+/// Where the generated `Cargo.toml` gets the cargo-smith library from.
+fn library_source(local: bool) -> String {
+    if local {
+        let path = env!("CARGO_MANIFEST_DIR").replace('\\', "/");
+        format!("path = \"{path}\"")
+    } else {
+        format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))
     }
-
-    engine::format(&[root.join("src/main.rs"), root.join("src/lib.rs")]);
-    Manifest::new(project_name, &TemplateType::Modular.to_string(), generated).save(root)
 }

@@ -1,6 +1,6 @@
 [package]
 name = "smith-auth"
-description = "JWT authentication and typed role guards for Actix Web"
+description = "Users, JWT or session logins, and typed role guards for Actix Web"
 readme = "README.md"
 keywords = ["actix", "auth", "jwt", "roles", "middleware"]
 categories = ["authentication", "web-programming"]
@@ -13,6 +13,7 @@ repository.workspace = true
 
 [dependencies]
 actix-web.workspace = true
+async-trait.workspace = true
 aes-gcm = "0.10"
 base64 = "0.22.1"
 bcrypt = "0.19.0"
@@ -26,6 +27,7 @@ sha2 = "0.10.9"
 thiserror.workspace = true
 tracing.workspace = true
 url = "2.5.8"
+uuid = { version = "1.26.1", features = ["v7"] }
 
 [lints]
 workspace = true

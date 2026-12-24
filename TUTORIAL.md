@@ -14,7 +14,7 @@ docker run --rm -p 27017:27017 mongo:7
 cargo install cargo-smith
 cargo-smith new my-api --auth
 cd my-api
-cargo-smith add feature users
+cargo-smith add feature products --fields name:string,price:f64
 cargo run
 ```
 
@@ -25,17 +25,33 @@ curl http://127.0.0.1:8080/health
 # OK
 ```
 
-`new --auth` also wrote a `.env` file with a random `JWT_SECRET` and a development login.
+`new --auth` also wrote a `.env` file with a random `JWT_SECRET` and the password of the first
+admin.
 Git ignores it. `HOST`, `PORT` and the database settings are configured there too.
 
-## 2. Log in
+## 2. Register and log in
 
-Copy `DEV_PASSWORD` from `.env`:
+```bash
+curl -X POST http://127.0.0.1:8080/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"username": "ana", "email": "ana@example.com", "password": "correct horse"}'
+```
+
+New users get the `user` role. Before logging in, they have to verify their email. New projects do
+not send emails yet, but print them in the server's terminal. Copy the code from there:
+
+```bash
+curl -X POST http://127.0.0.1:8080/auth/verify-email \
+  -H "Content-Type: application/json" \
+  -d '{"email": "ana@example.com", "code": "123456"}'
+```
+
+Log in with the username or the email:
 
 ```bash
 curl -X POST http://127.0.0.1:8080/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "<DEV_PASSWORD>"}'
+  -d '{"username": "ana", "password": "correct horse"}'
 ```
 
 ```json
@@ -50,65 +66,47 @@ Every feature requires the access token, which lasts 15 minutes:
 ```bash
 TOKEN="eyJ..."
 
-curl -X POST http://127.0.0.1:8080/users \
+curl -X POST http://127.0.0.1:8080/products \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"name": "Ana"}'
+  -d '{"name": "Pen", "price": 1.5}'
 
-curl http://127.0.0.1:8080/users -H "Authorization: Bearer $TOKEN"
+curl http://127.0.0.1:8080/products -H "Authorization: Bearer $TOKEN"
 ```
 
-To get new tokens, post `{"refresh_token": "..."}` to `/auth/refresh`.
+To get new tokens, post `{"refresh_token": "..."}` to `/auth/refresh`. Each refresh token works
+once, so keep the new one. `POST /auth/logout` ends the login.
 
-## 3. Add a field
+## 3. Add a field later
 
-Features start with one example field, `name`. To add an email, edit
-`src/features/users/model.rs`:
+To add an optional note, edit `src/features/products/model.rs`. Add the first line to `Products`
+and `CreateProducts`, and the others to `UpdateProducts`:
 
 ```rust
-pub struct Users {
-    #[serde(rename = "_id", skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    pub name: String,
-    pub email: String,
-}
+pub notes: Option<String>,
 
-pub struct CreateUsers {
-    #[validate(length(min = 1))]
-    pub name: String,
-    #[validate(email)]
-    pub email: String,
-}
-
-pub struct UpdateUsers {
-    #[validate(length(min = 1))]
-    pub name: Option<String>,
-    #[validate(email)]
-    pub email: Option<String>,
-}
+#[serde(default, deserialize_with = "cargo_smith::nullable")]
+pub notes: Option<Option<String>>,
 ```
 
-Then copy it in `src/features/users/service.rs`:
+`nullable` tells `null`, which clears the note, apart from a request without one. Then copy the
+field in `src/features/products/service.rs`:
 
 ```rust
-// in `create`
-let item = Users {
-    id: None,
-    name: data.name,
-    email: data.email,
-};
+// in `create`, inside `Products { ... }`
+notes: data.notes,
 
 // in `update`
-if let Some(email) = data.email {
-    item.email = email;
+if let Some(value) = data.notes {
+    item.notes = value;
 }
 ```
 
-Users saved before this change have no email and can no longer be read. Delete them, or put
-`#[serde(default)]` on the new field.
+A new field that is not optional needs `#[serde(default)]` in `Products`. Otherwise products saved
+before the change can no longer be read.
 
 ## 4. Restrict a route by role
 
-Take a guard as a handler parameter. In `src/features/users/controller.rs`:
+Take a guard as a handler parameter. In `src/features/products/controller.rs`:
 
 ```rust
 use cargo_smith::RequireAdmin;
@@ -122,29 +120,31 @@ pub async fn delete(
 }
 ```
 
-Other roles now get a 403. To read who is calling, name the guard and import `GuardClaims`:
+Ana now gets a 403. The admin can delete: log in as `admin` with `ADMIN_PASSWORD` from `.env`.
+
+To read who is calling, name the guard:
 
 ```rust
-use cargo_smith::{GuardClaims, RequireAuth};
+use cargo_smith::RequireAuth;
 
-pub async fn me(guard: RequireAuth) -> impl Responder {
-    ApiResponse::ok("me", guard.username().to_string())
+pub async fn hello(guard: RequireAuth) -> impl Responder {
+    ApiResponse::ok("hello", guard.username.clone())
 }
 ```
 
-## 5. Use real accounts
+## 5. Use a cookie instead
 
-`src/features/auth/service.rs` accepts only the development login. Replace the body of
-`find_account` with a lookup in your database, comparing passwords with
-`AuthService::verify_password`. When creating users, store
-`AuthService::hash_password(password)?` and never the password itself.
+For a website, create the project with `--auth session`. The routes are the same, except that
+there is no `/auth/refresh`: logging in sets a cookie, which the browser sends by itself.
 
 ## Troubleshooting
 
 | Problem | Solution |
 |---|---|
 | `JWT_SECRET is not set` | Copy `.env.example` to `.env` and fill it in. Run from the project folder |
-| Requests hang, then return 500 | MongoDB is not reachable at `DATABASE_URL` |
+| The server stops after 30 seconds | MongoDB is not reachable at `DATABASE_URL` |
+| 429 `too many attempts` | Wait for the seconds in the `Retry-After` header, or restart the server |
+| 401 `... or the email is not verified yet` | Verify the email, or set `VERIFIED_EMAIL_REQUIRED=false` in `.env` |
 | 401 `token expired` | Refresh the token or log in again |
 | `no readable .cargo-smith file` | Run `add feature` from the project's root folder |
 
