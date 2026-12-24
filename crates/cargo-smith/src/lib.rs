@@ -7,16 +7,43 @@ pub mod common;
 pub mod config;
 pub mod database;
 
-pub use smith_auth::{
-    self, Admin, AnyOf, AuthError, AuthGuard, AuthService, Claims, DefaultRoles, GuardClaims,
-    Guest, HasRole, JwtMiddleware, RequireAdmin, RequireAnyRole, RequireAuth, RequireGuest,
-    RequireUser, Role, TokenPair, User, create_auth_aliases, define_custom_roles, generate_secret,
-};
+pub use smith_auth;
 
+// Auth & JWT
+pub use smith_auth::{AuthService, Claims, CurrentUser, JwtMiddleware, TokenPair, generate_secret};
+
+// Accounts & Sessions
+pub use smith_auth::{Accounts, AccountsConfig, LoginLimits, Registration, UserRecord, client_ip};
+pub use smith_auth::{CrossOriginProtection, SessionConfig, SessionMiddleware};
+
+// Email
+pub use async_trait::async_trait;
+pub use smith_auth::{Email, MailError, Mailer, Message};
+
+// Guards & Roles
+pub use smith_auth::{Admin, DefaultRoles, Guest, Role, User};
+pub use smith_auth::{AnyOf, AuthGuard, HasRole};
+pub use smith_auth::{RequireAdmin, RequireAnyRole, RequireAuth, RequireGuest, RequireUser};
+pub use smith_auth::{create_auth_aliases, define_custom_roles};
+
+// Database
+pub use database::mongo::{Db, MongoRepository, MongoSessions, MongoUsers, MongoVerifications};
+pub use database::repository::{DbError, QueryFields, Repository};
+
+// Errors & Responses
 pub use common::errors::AppError;
-pub use common::extractors::pagination::{PaginatedResponse, PaginationQuery};
-pub use common::extractors::validated::ValidatedJson;
-pub use common::interceptor::ApiInterceptor;
 pub use common::response::ApiResponse;
+pub use smith_auth::AuthError;
+
+// Middleware
+pub use common::middleware::interceptor::ApiInterceptor;
+
+// Pagination
+pub use common::extractors::pagination::{PaginatedResponse, PaginationQuery};
+
+// Validation
+pub use common::extractors::nullable::nullable;
+pub use common::extractors::validated::ValidatedJson;
+
+// Config
 pub use config::Config;
-pub use database::{Db, DbError, MongoRepository, QueryFields, Repository};

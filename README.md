@@ -9,12 +9,12 @@ A CLI that scaffolds modular Actix Web applications, inspired by [NestJS](https:
 ```bash
 cargo-smith new my-api --auth
 cd my-api
-cargo-smith add feature users
+cargo-smith add feature products --fields name:string,price:f64
 cargo run
 ```
 
-This gives you a running API with login, protected routes, and create/read/update/delete
-endpoints for `users` stored in MongoDB.
+This gives you a running API with registration and login, and create/read/update/delete
+endpoints for `products` that require it, stored in MongoDB.
 
 ## Installation
 
@@ -22,7 +22,7 @@ endpoints for `users` stored in MongoDB.
 cargo install cargo-smith
 ```
 
-Requires Rust 1.88+. Generated features need a MongoDB server
+Requires Rust 1.88+. Generated projects need a MongoDB server
 (`docker run --rm -p 27017:27017 mongo:7`).
 
 ## Usage
@@ -31,9 +31,14 @@ Requires Rust 1.88+. Generated features need a MongoDB server
 |---|---|
 | `cargo-smith new` | Create a project, prompting for each option |
 | `cargo-smith new my-api` | Create a project without prompts |
-| `cargo-smith new my-api --auth` | Same, with JWT login and protected features |
+| `cargo-smith new my-api --auth` | Same, with user accounts, JWT login and protected features |
+| `cargo-smith new my-api --auth session` | Same, with a session cookie instead of JWT |
 | `cargo-smith add feature users` | Add a feature (run inside a project) |
 | `cargo-smith g feature users` | Short form |
+| `cargo-smith add feature products --fields "name:string,notes:string?"` | Add a feature with these fields |
+
+Field types are `string`, `bool`, `i32`, `i64`, `u32` and `f64`, with `?` at the end if optional.
+Without `--fields`, a feature has one example field, `name`.
 
 Feature names may contain hyphens: `user-profile` is served at `/user-profile` and lives in
 `src/features/user_profile`.
@@ -49,33 +54,43 @@ my-api/
 └── src/
     ├── main.rs
     ├── lib.rs
-    ├── server.rs           # Middleware and server startup
+    ├── server/             # Startup, CORS, address and database settings
     ├── utils/
     └── features/
         ├── mod.rs          # Feature registry, edited by `add feature`
-        ├── auth/           # Login and refresh (only with --auth)
+        ├── auth/           # Accounts and login (only with --auth)
         └── users/          # controller, service, model, routes
 ```
 
-A new feature has one example field, `name`. Add your own in its `model.rs` and `service.rs`.
+### JWT or session?
+
+| | JWT | Session |
+|---|---|---|
+| Suits | Mobile apps, API clients | Websites |
+| Client keeps | Access and refresh tokens | A cookie, handled by the browser |
+| Logout and role changes | Within 15 minutes, when the access token expires | At once |
+| Database reads per request | None | Two |
 
 ## Crates
 
 | Crate | Contents |
 |---|---|
 | [`cargo-smith`](crates/cargo-smith) | The CLI, plus the library generated apps use: responses, errors, validation, pagination, MongoDB repository |
-| [`smith-auth`](crates/smith-auth) | JWT authentication and role guards. Usable in any Actix Web app |
+| [`smith-auth`](crates/smith-auth) | Accounts, JWT and session login, and role guards. Usable in any Actix Web app, with any database |
 
 See the [tutorial](TUTORIAL.md) for a walkthrough and the [documentation](DOCUMENTATION.md)
 for the library.
 
 ## Before going to production
 
-- Replace the development account in `features/auth/service.rs` with a lookup in your database.
-- Set your own `JWT_SECRET`. The server refuses to start without one of at least 32 bytes.
-- Restrict the CORS origins in `server.rs`, which accept any site by default.
-- Serve over HTTPS, for example behind a reverse proxy.
-- Tokens cannot be revoked before they expire: 15 minutes for access, 7 days for refresh.
+- Anyone can register, and every logged-in user can use every feature. Put
+  [role guards](DOCUMENTATION.md#role-guards) on the routes that need them, or remove `/auth/register`.
+- Set your own `ADMIN_PASSWORD`, and with JWT your own `JWT_SECRET`.
+- Replace the mailer in `src/features/auth/mailer.rs`, which prints emails and their secret codes.
+- Serve over HTTPS, for example behind a reverse proxy. Then set `BEHIND_PROXY=true`, and with
+  sessions `COOKIE_SECURE=true`.
+- With JWT or no login, restrict the CORS origins in `src/server/cors.rs`, which accept any site by default.
+- Failed logins are counted in memory, so several server instances each allow their own share.
 
 ## Development
 
@@ -94,9 +109,9 @@ When publishing, release `smith-auth` before `cargo-smith`, which depends on it.
 
 ## Roadmap
 
-- [ ] Registration and a pluggable user store
-- [ ] Session authentication as an alternative to JWT
-- [ ] Fields on the command line (`add feature users --fields ...`)
+- [ ] Password reset and changing the email
+- [ ] Two-factor login
+- [ ] Login with Google or GitHub
 - [ ] PostgreSQL and SQLite
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.

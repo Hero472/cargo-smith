@@ -1,6 +1,7 @@
-//! Login. These routes are public; the server protects the other features.
+//! Registration, login, logout and email verification.
 
 mod controller;
+pub mod mailer;
 pub mod model;
 mod routes;
 pub mod service;

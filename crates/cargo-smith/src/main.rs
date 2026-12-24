@@ -3,9 +3,8 @@
 use clap::{Args, Parser, Subcommand};
 
 mod commands;
-mod manifest;
-mod naming;
 mod templates;
+mod utils;
 
 /// CLI argument parser for cargo-smith.
 #[derive(Parser)]

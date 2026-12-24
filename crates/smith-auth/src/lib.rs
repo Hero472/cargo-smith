@@ -1,16 +1,19 @@
-//! JWT authentication and typed role guards for Actix Web.
+//! Users, JWT or cookie-session logins, and typed role guards for Actix Web.
 //!
 //! * [`AuthService`] signs and verifies tokens, hashes passwords and encrypts data.
-//! * [`JwtMiddleware`] authenticates requests and stores their [`Claims`].
+//! * [`Accounts`] registers users, logs them in and out, and limits failed logins.
+//!   It works with any database through [`UserStore`] and [`SessionStore`].
+//! * [`JwtMiddleware`] or [`SessionMiddleware`] authenticates requests and
+//!   provides the [`CurrentUser`]. With sessions, also use [`CrossOriginProtection`].
 //! * [`AuthGuard`] and its aliases ([`RequireAdmin`], [`RequireAuth`], ...) check
 //!   roles in handler signatures.
 //!
 //! ```
 //! use actix_web::{App, web};
-//! use smith_auth::{AuthService, GuardClaims, JwtMiddleware, RequireAdmin, generate_secret};
+//! use smith_auth::{AuthService, JwtMiddleware, RequireAdmin, generate_secret};
 //!
 //! async fn admin(guard: RequireAdmin) -> String {
-//!     format!("hello {}", guard.username())
+//!     format!("hello {}", guard.username)
 //! }
 //!
 //! # fn main() -> Result<(), smith_auth::AuthError> {
@@ -25,22 +28,41 @@
 //! # }
 //! ```
 
-pub mod claims;
-pub mod error;
-pub mod guards;
-pub mod middleware;
-pub mod roles;
-pub mod service;
+pub mod accounts;
+pub mod auth;
+pub mod common;
+pub mod stores;
 
-pub use claims::{Claims, TokenType};
-pub use error::AuthError;
-pub use guards::{
-    AnyOf, AuthGuard, Authenticated, GuardClaims, HasRole, RequireAdmin, RequireAnyRole,
-    RequireAuth, RequireGuest, RequireUser,
-};
-pub use middleware::JwtMiddleware;
-pub use roles::{Admin, DefaultRoles, Guest, RequiredRole, Role, RoleType, User};
-pub use service::{AuthService, TokenPair, generate_secret};
+// Accounts
+pub use accounts::Accounts;
+pub use accounts::config::AccountsConfig;
+pub use accounts::cookie::SessionConfig;
+pub use accounts::limiter::{LoginLimits, RequestLimits, client_ip};
+pub use accounts::mailer::{Email, MailError, Mailer, Message};
+pub use accounts::registration::Registration;
+
+// Auth & JWT
+pub use auth::auth::{AuthService, TokenPair, generate_secret};
+pub use auth::claims::{Claims, TokenType};
+pub use auth::current_user::CurrentUser;
+
+// Stores
+pub use stores::{MemorySessions, MemoryUsers, MemoryVerifications};
+pub use stores::{NewUser, Purpose, Session, StoreError, UserChange, UserRecord, Verification};
+pub use stores::{SessionStore, UserStore, VerificationStore};
+
+// Middleware
+pub use common::middleware::cross_origin::CrossOriginProtection;
+pub use common::middleware::jwt::JwtMiddleware;
+pub use common::middleware::session::SessionMiddleware;
+
+// Errors
+pub use common::errors::AuthError;
+
+// Guards & Roles
+pub use common::guards::{AnyOf, AuthGuard, Authenticated, HasRole};
+pub use common::guards::{RequireAdmin, RequireAnyRole, RequireAuth, RequireGuest, RequireUser};
+pub use common::roles::{Admin, DefaultRoles, Guest, RequiredRole, Role, RoleType, User};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

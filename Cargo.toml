@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -11,8 +11,9 @@ authors = ["Pedro Herrera"]
 repository = "https://github.com/Hero472/cargo-smith"
 
 [workspace.dependencies]
-smith-auth = { version = "0.5.0", path = "crates/smith-auth" }
+smith-auth = { version = "0.6.0", path = "crates/smith-auth" }
 actix-web = "4.13"
+async-trait = "0.1.89"
 chrono = "0.4.44"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.149"

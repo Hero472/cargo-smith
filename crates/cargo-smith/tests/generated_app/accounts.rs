@@ -1,0 +1,68 @@
+use serde_json::{Value, json};
+
+use crate::server::Server;
+
+pub fn login_body(username: &str, password: &str) -> Value {
+    json!({ "username": username, "password": password })
+}
+
+/// Registration and login rules, the same for both kinds of login.
+pub fn check(app: &Server, admin_password: &str) {
+    assert_eq!(app.call("GET", "/health", "", Value::Null).0, 200);
+    for path in ["/users", "/auth/me"] {
+        assert_eq!(app.call("GET", path, "", Value::Null).0, 401);
+    }
+
+    // Nobody can choose their role, or take an existing name or email.
+    let register = |username: &str, email: &str, password: &str| {
+        let body = json!({
+            "username": username, "email": email, "password": password, "role": "admin",
+        });
+        app.call("POST", "/auth/register", "", body)
+    };
+    let (status, registered) = register("Ana", "Ana@x.test", "correct horse");
+    assert_eq!(status, 201, "{registered}");
+    assert_eq!(register("ana", "other@x.test", "correct horse").0, 409);
+    // A taken email looks like a free one. Only its owner is told.
+    let taken = register("other", "ana@x.test", "correct horse");
+    assert_eq!(taken, (201, registered));
+    app.wait_for_output("Hi ana, someone tried to register");
+    assert_eq!(register("admin", "admin@x.test", "correct horse").0, 409);
+    assert_eq!(register("bob", "bob@x.test", "short").0, 400);
+    assert_eq!(register("bob", "not an email", "correct horse").0, 400);
+    // The link and the code arrive by email, and work once.
+    let verify = |body: Value| app.call("POST", "/auth/verify-email", "", body).0;
+    let link = "http://localhost:3000/verify-email?token=";
+    let token = app.wait_for_output(link);
+    let login = |name: &str| {
+        let body = login_body(name, "correct horse");
+        app.call("POST", "/auth/login", "", body)
+    };
+    let unverified = login("ana@x.test");
+    assert_eq!(unverified.0, 401);
+    assert_eq!(unverified, login("nobody@x.test"));
+    assert_eq!(verify(json!({ "token": "wrong" })), 400);
+    assert_eq!(verify(json!({ "token": token })), 200);
+    assert_eq!(verify(json!({ "token": token })), 400);
+    assert_eq!(register("bob", "bob@x.test", "correct horse").0, 201);
+    app.wait_for_output("Hi bob,");
+    let code = app.wait_for_output("or this code: ");
+    assert_eq!(verify(json!({ "email": "bob@x.test", "code": "x" })), 400);
+    assert_eq!(verify(json!({ "email": "bob@x.test", "code": code })), 200);
+    for email in ["bob@x.test", "nobody@x.test"] {
+        let body = json!({ "email": email });
+        let resend = app.call("POST", "/auth/verify-email/resend", "", body);
+        assert_eq!(resend.0, 200);
+    }
+
+    let (status, body) = login("ana@x.test");
+    assert_eq!(status, 200, "{body}");
+
+    let (status, body) = app.call(
+        "POST",
+        "/auth/login",
+        "",
+        login_body("admin", admin_password),
+    );
+    assert_eq!(status, 200, "{body}");
+}

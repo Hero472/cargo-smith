@@ -1,0 +1,341 @@
+use std::sync::Arc;
+
+use aes_gcm::aead::{OsRng, rand_core::RngCore};
+use chrono::Duration;
+use jsonwebtoken::{
+    Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode, errors::ErrorKind,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::claims::{Claims, TokenType};
+use super::encryption::Encryptor;
+use super::password;
+use crate::stores::{Session, UserRecord};
+use crate::{AccountsConfig, AuthError, Role, RoleType};
+
+/// Shortest JWT secret accepted, matching the HS256 output size.
+const MIN_SECRET_BYTES: usize = 32;
+
+/// An access token and the refresh token that renews it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TokenPair {
+    pub access_token: String,
+    pub refresh_token: String,
+}
+
+/// Generates a random 256-bit secret, hex-encoded, suitable for `JWT_SECRET`.
+pub fn generate_secret() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
+/// Signs and verifies JWTs, hashes passwords and encrypts data.
+///
+/// Cloning is cheap: clones share the same keys.
+#[derive(Clone)]
+pub struct AuthService {
+    keys: Arc<Keys>,
+    encryptor: Option<Encryptor>,
+}
+
+struct Keys {
+    encoding: EncodingKey,
+    decoding: DecodingKey,
+}
+
+/// How long the two tokens of a pair work.
+struct Ttl {
+    access: Duration,
+    refresh: Duration,
+}
+
+impl Ttl {
+    fn renewable_for(refresh: Duration) -> Self {
+        Self {
+            access: Duration::minutes(15),
+            refresh,
+        }
+    }
+}
+
+impl AuthService {
+    /// Creates a service that signs tokens with `secret`.
+    ///
+    /// # Errors
+    /// Returns [`AuthError::WeakSecret`] if the secret is shorter than 32 bytes.
+    pub fn new(secret: impl AsRef<[u8]>) -> Result<Self, AuthError> {
+        let secret = secret.as_ref();
+        if secret.len() < MIN_SECRET_BYTES {
+            return Err(AuthError::WeakSecret {
+                min: MIN_SECRET_BYTES,
+            });
+        }
+        Ok(Self {
+            keys: Arc::new(Keys {
+                encoding: EncodingKey::from_secret(secret),
+                decoding: DecodingKey::from_secret(secret),
+            }),
+            encryptor: None,
+        })
+    }
+
+    /// Creates a service from the `JWT_SECRET` and optional `ENCRYPTION_KEY`
+    /// environment variables.
+    ///
+    /// # Errors
+    /// Fails if `JWT_SECRET` is missing, empty or too short. There is
+    /// deliberately no default secret.
+    pub fn from_env() -> Result<Self, AuthError> {
+        let var = |key| std::env::var(key).ok().filter(|v| !v.is_empty());
+        let service = Self::new(var("JWT_SECRET").ok_or(AuthError::MissingSecret)?)?;
+        Ok(match var("ENCRYPTION_KEY") {
+            Some(key) => service.with_encryption_key(&key),
+            None => service,
+        })
+    }
+
+    /// Enables [`encrypt`](Self::encrypt) and [`decrypt`](Self::decrypt), using
+    /// an AES-256 key derived from `passphrase` with PBKDF2-HMAC-SHA256.
+    ///
+    /// Derivation is slow on purpose, so call this once at startup.
+    pub fn with_encryption_key(mut self, passphrase: &str) -> Self {
+        self.encryptor = Some(Encryptor::new(passphrase));
+        self
+    }
+
+    /// Returns the hex-encoded SHA-256 digest of `input`.
+    ///
+    /// For checksums only; use [`hash_password`](Self::hash_password) for passwords.
+    ///
+    /// ```
+    /// assert!(smith_auth::AuthService::hash("abc").starts_with("ba7816bf"));
+    /// ```
+    pub fn hash(input: &str) -> String {
+        hex::encode(Sha256::digest(input.as_bytes()))
+    }
+
+    /// Hashes a password for storage, using bcrypt.
+    pub fn hash_password(password: &str) -> Result<String, AuthError> {
+        password::hash(password)
+    }
+
+    /// Checks a password against a hash from [`hash_password`](Self::hash_password).
+    ///
+    /// # Errors
+    /// Returns an error if the hash is malformed.
+    pub fn verify_password(password: &str, hash: &str) -> Result<bool, AuthError> {
+        password::verify(password, hash)
+    }
+
+    /// Signs an access token carrying arbitrary `data`.
+    pub fn generate_token<T: Serialize>(
+        &self,
+        sub: impl Into<String>,
+        data: T,
+        ttl: Duration,
+    ) -> Result<String, AuthError> {
+        self.sign(&Claims::with_expiration(
+            sub.into(),
+            TokenType::Access,
+            data,
+            ttl,
+        ))
+    }
+
+    /// Issues stateless tokens: 15 minutes of access, renewable for 7 days.
+    ///
+    /// These cannot be revoked. For registered users, prefer
+    /// [`Accounts::issue_tokens`](crate::Accounts::issue_tokens).
+    pub fn token_pair(
+        &self,
+        id: &str,
+        username: &str,
+        role: &impl RoleType,
+    ) -> Result<TokenPair, AuthError> {
+        let data = json!({ "username": username, "role": role.as_str() });
+        self.sign_pair(id, data, Ttl::renewable_for(Duration::days(7)), None)
+    }
+
+    /// Issues tokens with the `guest` role: 15 minutes of access, renewable for 1 hour.
+    pub fn guest_token_pair(&self, id: &str, username: &str) -> Result<TokenPair, AuthError> {
+        let data = json!({ "username": username, "role": Role::GUEST.as_str() });
+        self.sign_pair(id, data, Ttl::renewable_for(Duration::hours(1)), None)
+    }
+
+    /// Exchanges a stateless refresh token for a new pair with the same user data.
+    ///
+    /// The role is copied from the old token. To pick up role changes or
+    /// blocked users, call [`verify_refresh_token`](Self::verify_refresh_token),
+    /// look the user up, and issue a pair with [`token_pair`](Self::token_pair).
+    pub fn refresh(&self, refresh_token: &str) -> Result<TokenPair, AuthError> {
+        let claims = self.verify_refresh_token(refresh_token)?;
+        // Accounts must check that these are unused and not revoked.
+        if claims.sid.is_some() {
+            return Err(AuthError::Unauthorized("invalid refresh token"));
+        }
+        let ttl = i64::try_from(claims.exp.saturating_sub(claims.iat)).unwrap_or(0);
+        self.sign_pair(
+            &claims.sub,
+            claims.data,
+            Ttl::renewable_for(Duration::seconds(ttl)),
+            None,
+        )
+    }
+
+    /// Issues tokens tied to a stored session.
+    pub(crate) fn session_pair(
+        &self,
+        user: &UserRecord,
+        session: &Session,
+        config: &AccountsConfig,
+    ) -> Result<TokenPair, AuthError> {
+        let data = json!({ "username": user.username, "role": user.role });
+        let duration =
+            |ttl| Duration::from_std(ttl).map_err(|e| AuthError::Internal(e.to_string()));
+        let ttl = Ttl {
+            access: duration(config.access_ttl)?,
+            refresh: duration(config.refresh_ttl)?,
+        };
+        self.sign_pair(&user.id, data, ttl, Some(session))
+    }
+
+    /// Verifies an access token and returns its claims.
+    pub fn verify_access_token(&self, token: &str) -> Result<Claims, AuthError> {
+        self.verify(token, TokenType::Access)
+    }
+
+    /// Verifies a refresh token and returns its claims.
+    pub fn verify_refresh_token(&self, token: &str) -> Result<Claims, AuthError> {
+        self.verify(token, TokenType::Refresh)
+    }
+
+    /// Encrypts `input` with AES-256-GCM, returning base64 of nonce + ciphertext.
+    ///
+    /// # Errors
+    /// Fails if no key was set with [`with_encryption_key`](Self::with_encryption_key).
+    pub fn encrypt(&self, input: &str) -> Result<String, AuthError> {
+        self.encryptor()?.encrypt(input)
+    }
+
+    /// Decrypts a value produced by [`encrypt`](Self::encrypt).
+    ///
+    /// # Errors
+    /// Fails if the input is malformed, was modified, or used another key.
+    pub fn decrypt(&self, input: &str) -> Result<String, AuthError> {
+        self.encryptor()?.decrypt(input)
+    }
+
+    fn encryptor(&self) -> Result<&Encryptor, AuthError> {
+        self.encryptor
+            .as_ref()
+            .ok_or(AuthError::MissingEncryptionKey)
+    }
+
+    fn sign_pair(
+        &self,
+        sub: &str,
+        data: Value,
+        ttl: Ttl,
+        session: Option<&Session>,
+    ) -> Result<TokenPair, AuthError> {
+        let sign = |token_type, ttl, jti| {
+            let mut claims =
+                Claims::with_expiration(sub.to_string(), token_type, data.clone(), ttl);
+            claims.sid = session.map(|s| s.id.clone());
+            claims.jti = jti;
+            self.sign(&claims)
+        };
+        let refresh_id = session.and_then(|s| s.refresh_id.clone());
+        Ok(TokenPair {
+            access_token: sign(TokenType::Access, ttl.access, None)?,
+            refresh_token: sign(TokenType::Refresh, ttl.refresh, refresh_id)?,
+        })
+    }
+
+    fn sign<T: Serialize>(&self, claims: &Claims<T>) -> Result<String, AuthError> {
+        encode(&Header::default(), claims, &self.keys.encoding).map_err(AuthError::Signing)
+    }
+
+    fn verify(&self, token: &str, expected: TokenType) -> Result<Claims, AuthError> {
+        let validation = Validation::new(Algorithm::HS256);
+        let claims = decode::<Claims>(token, &self.keys.decoding, &validation)
+            .map_err(|e| {
+                AuthError::Unauthorized(match e.kind() {
+                    ErrorKind::ExpiredSignature => "token expired",
+                    _ => "invalid token",
+                })
+            })?
+            .claims;
+        if claims.token_type != expected {
+            return Err(AuthError::Unauthorized("wrong token type"));
+        }
+        Ok(claims)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DefaultRoles;
+
+    fn service() -> AuthService {
+        AuthService::new(generate_secret()).unwrap()
+    }
+
+    #[test]
+    fn rejects_short_secrets() {
+        assert!(matches!(
+            AuthService::new("change-me-in-production"),
+            Err(AuthError::WeakSecret { .. })
+        ));
+    }
+
+    #[test]
+    fn token_types_are_not_interchangeable() {
+        let auth = service();
+        let pair = auth.token_pair("1", "ana", &DefaultRoles::Admin).unwrap();
+        let claims = auth.verify_access_token(&pair.access_token).unwrap();
+        assert_eq!(claims.sub, "1");
+        assert_eq!(claims.data["role"], "admin");
+        assert!(auth.verify_refresh_token(&pair.refresh_token).is_ok());
+        assert!(auth.verify_access_token(&pair.refresh_token).is_err());
+        assert!(auth.refresh(&pair.access_token).is_err());
+    }
+
+    #[test]
+    fn rejects_expired_and_foreign_tokens() {
+        let auth = service();
+        let expired = auth
+            .generate_token("1", json!({}), Duration::hours(-1))
+            .unwrap();
+        assert!(matches!(
+            auth.verify_access_token(&expired),
+            Err(AuthError::Unauthorized("token expired"))
+        ));
+        let foreign = service()
+            .generate_token("1", json!({}), Duration::hours(1))
+            .unwrap();
+        assert!(auth.verify_access_token(&foreign).is_err());
+    }
+
+    #[test]
+    fn refresh_keeps_guest_role_and_lifetime() {
+        let auth = service();
+        let pair = auth.guest_token_pair("g1", "guest").unwrap();
+        let renewed = auth.refresh(&pair.refresh_token).unwrap();
+        let access = auth.verify_access_token(&renewed.access_token).unwrap();
+        assert_eq!(access.data["role"], "guest");
+        let refresh = auth.verify_refresh_token(&renewed.refresh_token).unwrap();
+        assert_eq!(refresh.exp - refresh.iat, 3600);
+    }
+
+    #[test]
+    fn encryption_needs_a_key() {
+        assert!(service().encrypt("x").is_err());
+        let auth = service().with_encryption_key("passphrase");
+        assert_eq!(auth.decrypt(&auth.encrypt("x").unwrap()).unwrap(), "x");
+    }
+}

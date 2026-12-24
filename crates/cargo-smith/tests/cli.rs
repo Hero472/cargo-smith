@@ -81,3 +81,27 @@ fn rejects_bad_names_and_places() {
     assert!(!smith(&dir, &["new", "type"]).status.success());
     assert!(!smith(&dir, &["add", "feature", "users"]).status.success());
 }
+
+#[test]
+fn rejects_bad_fields_without_leaving_files() {
+    let dir = workdir("fields");
+    assert!(smith(&dir, &["new", "app"]).status.success());
+    let app = dir.join("app");
+    for fields in ["name", "name:text", "type:string", "a:bool,a:i32"] {
+        let output = smith(&app, &["add", "feature", "products", "--fields", fields]);
+        assert!(!output.status.success(), "{fields}");
+    }
+    assert!(!app.join("src/features/products").exists());
+
+    let args = [
+        "add",
+        "feature",
+        "products",
+        "--fields",
+        "name:string,price:f64?",
+    ];
+    assert!(smith(&app, &args).status.success());
+    let model = fs::read_to_string(app.join("src/features/products/model.rs")).unwrap();
+    assert!(model.contains("pub price: Option<f64>,"), "{model}");
+    assert!(!model.contains("{{"), "{model}");
+}

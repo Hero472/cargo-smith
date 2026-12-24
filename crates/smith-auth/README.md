@@ -1,15 +1,16 @@
 # smith-auth
 
-JWT authentication and typed role guards for [Actix Web](https://actix.rs).
+User accounts, JWT or cookie-session login, and typed role guards for
+[Actix Web](https://actix.rs). Works with any database.
 
 ```rust,no_run
 use actix_web::{App, HttpServer, web};
-use smith_auth::{Admin, AnyOf, AuthGuard, AuthService, GuardClaims, JwtMiddleware, User};
+use smith_auth::{Admin, AnyOf, AuthGuard, AuthService, JwtMiddleware, User};
 
 type RequireStaff = AuthGuard<AnyOf<(Admin, User)>>;
 
 async fn dashboard(guard: RequireStaff) -> String {
-    format!("hello {}", guard.username())
+    format!("hello {}", guard.username)
 }
 
 #[actix_web::main]
@@ -30,12 +31,48 @@ async fn main() -> std::io::Result<()> {
 }
 ```
 
-- **Tokens:** `token_pair` issues access and refresh tokens, `refresh` renews them. One kind is
-  never accepted in place of the other.
+## Accounts
+
+`Accounts` handles registration, login, password changes and logout. Give it a `UserStore` and a
+`SessionStore`: implement those two traits for your database, or take the MongoDB ones from
+[`cargo-smith`](https://crates.io/crates/cargo-smith). This example keeps everything in memory.
+
+```rust,no_run
+use smith_auth::{
+    Accounts, AuthService, MemorySessions, MemoryUsers, Registration, SessionConfig,
+};
+
+async fn example(auth: AuthService) -> Result<(), smith_auth::AuthError> {
+    let accounts = Accounts::new(MemoryUsers::default(), MemorySessions::default());
+    let registration = Registration {
+        username: "ana".into(),
+        email: Some("ana@example.com".into()),
+        password: "correct horse".into(),
+    };
+    accounts.register(registration, None).await?;
+    let user = accounts.login("ana", "correct horse", None).await?;
+
+    // Either tokens, checked by `JwtMiddleware`...
+    let tokens = accounts.issue_tokens(&auth, &user).await?;
+    let tokens = accounts.refresh_tokens(&auth, &tokens.refresh_token).await?;
+
+    // ...or a cookie, checked by `SessionMiddleware`.
+    let config = SessionConfig::default();
+    let cookie = config.cookie(accounts.start_session(&user, config.ttl).await?);
+
+    accounts.logout_everywhere(&user.id).await
+}
+```
+
+- **Tokens:** 15 minutes of access, renewed with single-use refresh tokens. Using one twice ends
+  that login.
+- **Sessions:** a random cookie of which only the hash is stored. Wrap the app in
+  `CrossOriginProtection` too, so other websites cannot use the cookie.
 - **Guards:** `RequireAuth`, `RequireAnyRole`, `RequireAdmin`, `RequireUser`, `RequireGuest`, or
-  your own roles with `define_custom_roles!`.
-- **Passwords:** `AuthService::hash_password` and `verify_password` (bcrypt).
+  your own roles with `define_custom_roles!`. They work the same for tokens and sessions.
+- **Failed logins** are limited per account and per IP address, in the memory of each process.
+- **Email verification** with a link or a code, after `with_email`. With `verified_email_required`,
+  strangers cannot find out whether an email has an account.
 - **Encryption:** `encrypt` and `decrypt` (AES-256-GCM), after `with_encryption_key`.
 
-Tokens are stateless, so they cannot be revoked before they expire. Storing users is up to
-your application.
+Logging out stops a refresh token at once, but an access token works until it expires.

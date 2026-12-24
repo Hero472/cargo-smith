@@ -4,8 +4,8 @@ use anyhow::{Result, bail};
 use clap::Args;
 use dialoguer::{Confirm, Input, Select, theme::ColorfulTheme};
 
-use crate::naming::validate_project_name;
-use crate::templates::{ProjectOptions, TemplateType};
+use crate::templates::{AuthMode, ProjectOptions, TemplateType};
+use crate::utils::validate_project_name;
 
 /// Arguments for the `new` command.
 #[derive(Args, Default)]
@@ -15,9 +15,11 @@ pub struct NewArgs {
     /// Template type to use.
     #[arg(default_value = "modular")]
     pub template_type: TemplateType,
-    /// Enable JWT authentication (login and refresh routes, protected features).
-    #[arg(long)]
-    pub auth: bool,
+    /// Add registration and login, and protect all features.
+    ///
+    /// Uses JWT unless you write `--auth session`.
+    #[arg(long, value_name = "MODE", num_args = 0..=1, default_missing_value = "jwt")]
+    pub auth: Option<AuthMode>,
     /// Use a path dependency to the local cargo-smith source instead of crates.io.
     #[arg(long)]
     pub local: bool,
@@ -56,8 +58,8 @@ pub fn execute(args: NewArgs) -> Result<()> {
     println!("   cd {name}");
     println!("   cargo-smith add feature <name>");
     println!("   cargo run");
-    if options.auth {
-        println!("The development login and JWT secret are in {name}/.env (ignored by git).");
+    if options.auth.is_some() {
+        println!("The first admin's password is in {name}/.env (ignored by git).");
     }
     Ok(())
 }
@@ -77,10 +79,17 @@ fn prompt(defaults: NewArgs) -> Result<Option<(String, TemplateType, ProjectOpti
         .default(0)
         .interact()?;
 
-    let auth = Confirm::with_theme(&theme)
-        .with_prompt("Enable JWT authentication?")
-        .default(defaults.auth)
+    let modes = [None, Some(AuthMode::Jwt), Some(AuthMode::Session)];
+    let choice_auth = Select::with_theme(&theme)
+        .with_prompt("How do users log in?")
+        .items([
+            "No login",
+            "JWT (mobile apps and API clients)",
+            "Session cookie (websites)",
+        ])
+        .default(modes.iter().position(|m| *m == defaults.auth).unwrap_or(0))
         .interact()?;
+    let auth = modes[choice_auth];
 
     let local = Confirm::with_theme(&theme)
         .with_prompt("Use local cargo-smith source? (only for developing cargo-smith)")

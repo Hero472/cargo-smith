@@ -1,7 +1,7 @@
-//! Database abstractions: the repository trait and its MongoDB implementation.
+//! Database abstractions (repository trait, MongoDB implementation).
 
 pub mod mongo;
 pub mod repository;
 
-pub use mongo::{Db, MongoRepository};
+pub use mongo::{Db, MongoRepository, MongoSessions, MongoUsers, MongoVerifications};
 pub use repository::{DbError, QueryFields, Repository};

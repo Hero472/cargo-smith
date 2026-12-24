@@ -7,23 +7,35 @@ use std::str::FromStr;
 use anyhow::Result;
 use clap::ValueEnum;
 
-use crate::naming::FeatureName;
+use crate::utils::FeatureName;
+use fields::Field;
 
 mod contents;
-mod engine;
+pub mod fields;
 mod modular;
+mod template_engine;
+pub mod types;
+
+/// How users of a generated project log in.
+#[derive(ValueEnum, Copy, Clone, Debug, PartialEq)]
+pub enum AuthMode {
+    /// Access and refresh tokens, for mobile apps and API clients.
+    Jwt,
+    /// A cookie, for websites.
+    Session,
+}
 
 /// Choices that affect the generated project.
 #[derive(Debug, Clone, Copy)]
 pub struct ProjectOptions {
-    pub auth: bool,
+    pub auth: Option<AuthMode>,
     pub local: bool,
 }
 
 /// A project template that can generate a new project and add features.
 pub trait Template {
     fn generate(&self, project_name: &str, options: ProjectOptions) -> Result<()>;
-    fn add_feature(&self, root: &Path, name: &FeatureName) -> Result<()>;
+    fn add_feature(&self, root: &Path, name: &FeatureName, fields: &[Field]) -> Result<()>;
 }
 
 /// Available project template types.

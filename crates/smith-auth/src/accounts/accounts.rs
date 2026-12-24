@@ -1,0 +1,504 @@
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use super::config::AccountsConfig;
+use super::email::EmailSender;
+use super::limiter::{Limiter, LoginLimiter};
+use super::mailer::Mailer;
+use super::registration::Registration;
+use super::validation;
+use crate::auth::password;
+use crate::stores::{
+    NewUser, SessionStore, StoreError, UserChange, UserRecord, UserStore, VerificationStore,
+};
+use crate::{AuthError, CurrentUser, Role, RoleType};
+
+/// Registration, login and logout, on top of a [`UserStore`] and a [`SessionStore`].
+///
+/// After [`login`](Self::login), either issue JWTs with
+/// [`issue_tokens`](Self::issue_tokens) or start a cookie session with
+/// [`start_session`](Self::start_session). Both can be ended early.
+///
+/// Usernames and emails are case-insensitive and stored in lowercase. Cloning is cheap.
+#[derive(Clone)]
+pub struct Accounts {
+    pub(super) inner: Arc<Inner>,
+    pub(super) email: Option<Arc<EmailSender>>,
+}
+
+pub(super) struct Inner {
+    pub(super) users: Box<dyn UserStore>,
+    pub(super) sessions: Box<dyn SessionStore>,
+    pub(super) config: AccountsConfig,
+    limiter: LoginLimiter,
+    requests: Limiter,
+}
+
+impl Accounts {
+    /// Uses the default [`AccountsConfig`].
+    pub fn new(users: impl UserStore, sessions: impl SessionStore) -> Self {
+        Self::with_config(users, sessions, AccountsConfig::default())
+    }
+
+    pub fn with_config(
+        users: impl UserStore,
+        sessions: impl SessionStore,
+        config: AccountsConfig,
+    ) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                users: Box::new(users),
+                sessions: Box::new(sessions),
+                limiter: LoginLimiter::new(config.login_limits),
+                requests: Limiter::new(config.request_limits.window),
+                config,
+            }),
+            email: None,
+        }
+    }
+
+    /// Lets users verify their email. Needed by
+    /// [`send_verification`](Self::send_verification) and the functions around it.
+    pub fn with_email(
+        mut self,
+        verifications: impl VerificationStore,
+        mailer: impl Mailer,
+    ) -> Self {
+        self.email = Some(Arc::new(EmailSender::new(verifications, mailer)));
+        self
+    }
+
+    /// Registers a user with the `user` role. Call it from a request handler.
+    ///
+    /// After [`with_email`](Self::with_email), it also sends the message to verify
+    /// the email, without waiting for it.
+    ///
+    /// If [`verified_email_required`](AccountsConfig::verified_email_required) is
+    /// set too, an email that is taken is not an error. The result is `None`, and the
+    /// owner of the email is told instead. **Answer the same in both cases**, or
+    /// strangers can find out who has an account.
+    ///
+    /// Pass the client's address, as in [`login`](Self::login), to limit
+    /// registrations.
+    ///
+    /// # Errors
+    /// [`AuthError::Invalid`] or [`AuthError::PasswordTooShort`] if something is not
+    /// acceptable, [`AuthError::UsernameTaken`], [`AuthError::EmailTaken`] unless it
+    /// is hidden as described, and [`AuthError::TooManyAttempts`].
+    pub async fn register(
+        &self,
+        registration: Registration,
+        ip: Option<IpAddr>,
+    ) -> Result<Option<UserRecord>, AuthError> {
+        if self.inner.config.email_required && registration.email.is_none() {
+            return Err(AuthError::Invalid("email is required"));
+        }
+        let registration = self.validate(registration)?;
+        self.limit_requests(ip)?;
+        // Checked first, so the answer for a taken username never depends on the email.
+        let username = &registration.username;
+        if self.inner.users.find_by_username(username).await?.is_some() {
+            return Err(AuthError::UsernameTaken);
+        }
+
+        let email = registration.email.clone();
+        let hide_taken = self.inner.config.verified_email_required && self.email.is_some();
+        match (self.store(registration, Role::USER.as_str()).await, email) {
+            (Err(AuthError::EmailTaken), Some(email)) if hide_taken => {
+                self.tell_owner_in_background(email);
+                Ok(None)
+            }
+            (Ok(user), Some(_)) if self.email.is_some() => {
+                self.verify_in_background(user.clone());
+                Ok(Some(user))
+            }
+            (result, _) => result.map(Some),
+        }
+    }
+
+    /// Creates a user with a chosen role, for example from an administration page.
+    /// The email is optional, and no message is sent.
+    ///
+    /// Never take the role from an unprivileged request.
+    pub async fn create_user(
+        &self,
+        registration: Registration,
+        role: &impl RoleType,
+    ) -> Result<UserRecord, AuthError> {
+        let registration = self.validate(registration)?;
+        self.store(registration, role.as_str()).await
+    }
+
+    /// Counts a request that anyone can make, without being logged in.
+    pub(super) fn limit_requests(&self, ip: Option<IpAddr>) -> Result<(), AuthError> {
+        let limit = self.inner.config.request_limits.per_ip;
+        self.inner.requests.attempt_ip(ip, limit)
+    }
+
+    fn validate(&self, registration: Registration) -> Result<Registration, AuthError> {
+        let username = validation::normalize(&registration.username);
+        let email = registration.email.as_deref().map(validation::normalize);
+        validation::check_username(&username)?;
+        if let Some(email) = &email {
+            validation::check_email(email)?;
+        }
+        let min_length = self.inner.config.min_password_length;
+        validation::check_password(&registration.password, min_length)?;
+        Ok(Registration {
+            username,
+            email,
+            password: registration.password,
+        })
+    }
+
+    async fn store(&self, valid: Registration, role: &str) -> Result<UserRecord, AuthError> {
+        let user = NewUser {
+            username: valid.username,
+            email: valid.email,
+            email_verified_at: None,
+            password_hash: Some(password::hash_async(&valid.password).await?),
+            role: role.to_string(),
+        };
+        self.inner.users.create(user).await.map_err(|e| match e {
+            StoreError::DuplicateUsername => AuthError::UsernameTaken,
+            StoreError::DuplicateEmail => AuthError::EmailTaken,
+            other => other.into(),
+        })
+    }
+
+    /// Finds a user by username or email.
+    pub async fn find_user(&self, name: &str) -> Result<Option<UserRecord>, AuthError> {
+        let name = validation::normalize(name);
+        // Usernames cannot contain an `@`.
+        Ok(if name.contains('@') {
+            self.inner.users.find_by_email(&name).await?
+        } else {
+            self.inner.users.find_by_username(&name).await?
+        })
+    }
+
+    /// Checks a username or email, and a password.
+    ///
+    /// Pass the client's address, for example from [`client_ip`](crate::client_ip),
+    /// to also limit failures per address.
+    ///
+    /// # Errors
+    /// [`AuthError::Unauthorized`] if they are wrong or the email still has to be
+    /// verified, without saying which, [`AuthError::TooManyAttempts`] after repeated
+    /// failures, and [`AuthError::Blocked`] if they are right but the user is blocked.
+    pub async fn login(
+        &self,
+        name: &str,
+        password: &str,
+        ip: Option<IpAddr>,
+    ) -> Result<UserRecord, AuthError> {
+        let verified_only = self.inner.config.verified_email_required;
+        // Someone who registers a taken email and then logs in must get the same
+        // answer as if it had been free.
+        let rejected = || {
+            AuthError::Unauthorized(if verified_only {
+                "invalid username or password, or the email is not verified yet"
+            } else {
+                "invalid username or password"
+            })
+        };
+
+        let name = validation::normalize(name);
+        // Such an account cannot exist, and must not fill the limiter's memory.
+        if validation::check_username(&name).is_err() && validation::check_email(&name).is_err() {
+            return Err(rejected());
+        }
+        // Counted by what was typed. A shared count for the username and the email
+        // would tell that they belong to the same user.
+        self.inner.limiter.attempt(&name, ip)?;
+
+        let user = self.find_user(&name).await?;
+        let hash = user.as_ref().and_then(|user| user.password_hash.as_deref());
+        let matches = password::verify_async(password, hash).await?;
+        let user = user
+            .filter(|_| matches)
+            .filter(|user| {
+                let verified = user.email.is_none() || user.email_verified_at.is_some();
+                verified || !verified_only
+            })
+            .ok_or_else(rejected)?;
+        self.inner.limiter.succeeded(&name, ip);
+
+        // Only someone who knows the password may learn this.
+        if user.is_blocked() {
+            return Err(AuthError::Blocked);
+        }
+        Ok(user)
+    }
+
+    /// Changes a password and ends all logins of the user, including the current one.
+    ///
+    /// Wrong current passwords count towards the login limit of the account.
+    pub async fn change_password(
+        &self,
+        user_id: &str,
+        current: &str,
+        new: &str,
+    ) -> Result<(), AuthError> {
+        validation::check_password(new, self.inner.config.min_password_length)?;
+        let user = self.inner.users.find_by_id(user_id).await?;
+        let user = user.ok_or(AuthError::Unauthorized("user no longer exists"))?;
+        self.inner.limiter.attempt(&user.username, None)?;
+        if !password::verify_async(current, user.password_hash.as_deref()).await? {
+            return Err(AuthError::Forbidden("wrong current password".into()));
+        }
+        self.inner.limiter.succeeded(&user.username, None);
+
+        let hash = password::hash_async(new).await?;
+        self.inner
+            .users
+            .update(user_id, UserChange::Password(hash))
+            .await?;
+        self.logout_everywhere(user_id).await
+    }
+
+    /// Blocks a user and ends all their logins. Returns `false` if there is no such user.
+    ///
+    /// The block ends at `until`, or stays until [`unblock`](Self::unblock) if that
+    /// is `None`. The reason is stored for administrators and not shown to the user.
+    pub async fn block(
+        &self,
+        user_id: &str,
+        until: Option<SystemTime>,
+        reason: Option<&str>,
+    ) -> Result<bool, AuthError> {
+        let change = UserChange::Block {
+            at: SystemTime::now(),
+            until,
+            reason: reason.map(str::to_string),
+        };
+        let found = self.inner.users.update(user_id, change).await?;
+        self.logout_everywhere(user_id).await?;
+        Ok(found)
+    }
+
+    /// Lets a blocked user log in again. Returns `false` if there is no such user.
+    pub async fn unblock(&self, user_id: &str) -> Result<bool, AuthError> {
+        let change = UserChange::Unblock;
+        Ok(self.inner.users.update(user_id, change).await?)
+    }
+
+    /// Deletes a user and ends all their logins. Returns `false` if there is no such user.
+    ///
+    /// Your own data about the user is not touched.
+    pub async fn delete_user(&self, user_id: &str) -> Result<bool, AuthError> {
+        let found = self.inner.users.delete(user_id).await?;
+        if let Some(email) = &self.email {
+            email.verifications.delete_for_user(user_id).await?;
+        }
+        self.logout_everywhere(user_id).await?;
+        Ok(found)
+    }
+
+    /// Ends the login that `user` is using.
+    ///
+    /// Cookie sessions stop working at once. For JWTs, refreshing stops, but an
+    /// access token already issued works until it expires, 15 minutes by default.
+    pub async fn logout(&self, user: &CurrentUser) -> Result<(), AuthError> {
+        if let Some(id) = &user.session_id {
+            self.inner.sessions.delete(id).await?;
+        }
+        Ok(())
+    }
+
+    /// Ends every login of a user, with the same limits as [`logout`](Self::logout).
+    pub async fn logout_everywhere(&self, user_id: &str) -> Result<(), AuthError> {
+        Ok(self.inner.sessions.delete_for_user(user_id).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::accounts::test_utils::{PASSWORD, accounts, registration, stored_user};
+    use crate::generate_secret;
+    use crate::{AuthService, DefaultRoles, LoginLimits, MemorySessions, MemoryUsers};
+
+    #[actix_web::test]
+    async fn registers_and_logs_in() {
+        let accounts = accounts();
+        let user = accounts
+            .register(registration(" Ana ", PASSWORD), None)
+            .await;
+        let user = user.unwrap().unwrap();
+        assert_eq!((&*user.username, &*user.role), ("ana", "user"));
+        assert_eq!(user.email.as_deref(), Some("ana@example.com"));
+        assert!(user.email_verified_at.is_none());
+
+        for name in ["aNa", "ANA@example.com"] {
+            assert!(accounts.login(name, PASSWORD, None).await.is_ok(), "{name}");
+        }
+        for (name, password) in [("ana", "wrong"), ("nobody", PASSWORD), ("", "")] {
+            assert!(matches!(
+                accounts.login(name, password, None).await,
+                Err(AuthError::Unauthorized("invalid username or password"))
+            ));
+        }
+    }
+
+    #[actix_web::test]
+    async fn usernames_and_emails_are_unique() {
+        let accounts = accounts();
+        let ana = registration("ana", PASSWORD);
+        accounts.register(ana.clone(), None).await.unwrap();
+        assert!(matches!(
+            accounts.register(ana.clone(), None).await,
+            Err(AuthError::UsernameTaken)
+        ));
+        let same_email = Registration {
+            username: "other".into(),
+            ..ana
+        };
+        assert!(matches!(
+            accounts.register(same_email, None).await,
+            Err(AuthError::EmailTaken)
+        ));
+    }
+
+    #[actix_web::test]
+    async fn rejects_bad_registrations() {
+        let accounts = accounts();
+        let long = "x".repeat(73);
+        for (name, password) in [
+            ("ab", PASSWORD),
+            ("аna", PASSWORD), // Cyrillic а
+            ("a b c", PASSWORD),
+            ("ana@example.com", PASSWORD),
+            ("ana", "short"),
+            ("ana", &long),
+        ] {
+            let result = accounts.register(registration(name, password), None).await;
+            assert!(result.is_err(), "{name}");
+        }
+
+        let no_email = Registration {
+            email: None,
+            ..registration("ana", PASSWORD)
+        };
+        assert!(accounts.register(no_email.clone(), None).await.is_err());
+        let admin = accounts.create_user(no_email, &DefaultRoles::Admin).await;
+        assert_eq!(admin.unwrap().role, "admin");
+    }
+
+    #[actix_web::test]
+    async fn users_without_a_password_cannot_use_one() {
+        let accounts = accounts();
+        let user = stored_user(&accounts).await;
+        for password in ["", PASSWORD] {
+            assert!(accounts.login("ana", password, None).await.is_err());
+            let change = accounts.change_password(&user.id, password, PASSWORD);
+            assert!(change.await.is_err());
+        }
+    }
+
+    #[actix_web::test]
+    async fn blocked_users_are_out_until_unblocked() {
+        let accounts = accounts();
+        let auth = AuthService::new(generate_secret()).unwrap();
+        let user = accounts.register(registration("ana", PASSWORD), None).await;
+        let user = user.unwrap().unwrap();
+        let ttl = Duration::from_secs(60);
+        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+
+        assert!(accounts.block(&user.id, None, Some("spam")).await.unwrap());
+        assert!(accounts.session_user(&cookie).await.unwrap().is_none());
+        let refreshed = accounts.refresh_tokens(&auth, &tokens.refresh_token).await;
+        assert!(refreshed.is_err());
+        assert!(matches!(
+            accounts.login("ana", PASSWORD, None).await,
+            Err(AuthError::Blocked)
+        ));
+        // A stranger does not learn that the user is blocked.
+        assert!(matches!(
+            accounts.login("ana", "wrong", None).await,
+            Err(AuthError::Unauthorized(_))
+        ));
+        // Not even logins that were created at the same moment work.
+        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        assert!(accounts.session_user(&cookie).await.unwrap().is_none());
+        let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+        assert!(matches!(
+            accounts.refresh_tokens(&auth, &tokens.refresh_token).await,
+            Err(AuthError::Blocked)
+        ));
+
+        assert!(accounts.unblock(&user.id).await.unwrap());
+        assert!(accounts.login("ana", PASSWORD, None).await.is_ok());
+        assert!(!accounts.block("nobody", None, None).await.unwrap());
+    }
+
+    #[actix_web::test]
+    async fn blocks_can_end_by_themselves() {
+        let accounts = accounts();
+        let user = stored_user(&accounts).await;
+        let blocked = async |until| {
+            accounts.block(&user.id, Some(until), None).await.unwrap();
+            let user = accounts.find_user("ana").await.unwrap().unwrap();
+            user.is_blocked()
+        };
+        let minute = Duration::from_secs(60);
+        assert!(blocked(SystemTime::now() + minute).await);
+        assert!(!blocked(SystemTime::now() - minute).await);
+    }
+
+    #[actix_web::test]
+    async fn deleted_users_are_gone() {
+        let accounts = accounts();
+        let user = stored_user(&accounts).await;
+        let ttl = Duration::from_secs(60);
+        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        assert!(accounts.delete_user(&user.id).await.unwrap());
+        assert!(accounts.session_user(&cookie).await.unwrap().is_none());
+        assert!(accounts.find_user("ana").await.unwrap().is_none());
+        assert!(!accounts.delete_user(&user.id).await.unwrap());
+    }
+
+    #[actix_web::test]
+    async fn limits_failed_logins() {
+        let config = AccountsConfig {
+            login_limits: LoginLimits {
+                per_account: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let accounts =
+            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config);
+        assert!(accounts.login("ana", "wrong", None).await.is_err());
+        assert!(matches!(
+            accounts.login("ana", "wrong", None).await,
+            Err(AuthError::TooManyAttempts { .. })
+        ));
+    }
+
+    #[actix_web::test]
+    async fn changing_the_password_ends_all_logins() {
+        let accounts = accounts();
+        let user = accounts.register(registration("ana", PASSWORD), None).await;
+        let user = user.unwrap().unwrap();
+        let token = accounts
+            .start_session(&user, Duration::from_secs(60))
+            .await
+            .unwrap();
+        let change = async |current, new| accounts.change_password(&user.id, current, new).await;
+
+        assert!(matches!(
+            change("wrong", "new password").await,
+            Err(AuthError::Forbidden(_))
+        ));
+        assert!(accounts.session_user(&token).await.unwrap().is_some());
+        change(PASSWORD, "new password").await.unwrap();
+        assert!(accounts.session_user(&token).await.unwrap().is_none());
+        assert!(accounts.login("ana", PASSWORD, None).await.is_err());
+        assert!(accounts.login("ana", "new password", None).await.is_ok());
+    }
+}

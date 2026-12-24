@@ -1,6 +1,9 @@
 //! Application error type with HTTP status code mapping.
 
-use actix_web::{HttpResponse, ResponseError, http::StatusCode};
+use actix_web::{
+    HttpResponse, ResponseError,
+    http::{StatusCode, header},
+};
 use smith_auth::AuthError;
 use thiserror::Error;
 
@@ -49,7 +52,11 @@ impl ResponseError for AppError {
         } else {
             self.to_string()
         };
-        HttpResponse::build(status).json(ApiResponse::<()>::err(status, message))
+        let mut response = HttpResponse::build(status);
+        if let Self::Auth(AuthError::TooManyAttempts { retry_after }) = self {
+            response.insert_header((header::RETRY_AFTER, retry_after.to_string()));
+        }
+        response.json(ApiResponse::<()>::err(status, message))
     }
 }
 

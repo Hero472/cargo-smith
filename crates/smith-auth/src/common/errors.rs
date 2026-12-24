@@ -1,0 +1,83 @@
+use actix_web::{
+    HttpResponse, ResponseError,
+    http::{StatusCode, header},
+};
+use thiserror::Error;
+
+use crate::{MailError, StoreError};
+
+/// Errors produced by authentication and authorization.
+///
+/// Converts into a JSON `{"message": "..."}` response. Server
+/// errors are logged and hidden behind a generic message.
+#[derive(Debug, Error)]
+pub enum AuthError {
+    #[error("{0}")]
+    Unauthorized(&'static str),
+    #[error("{0}")]
+    Forbidden(String),
+    /// Unacceptable input, such as a password that is too short.
+    #[error("{0}")]
+    Invalid(&'static str),
+    #[error("password must have at least {min} characters")]
+    PasswordTooShort { min: usize },
+    #[error("username is already taken")]
+    UsernameTaken,
+    #[error("email is already in use")]
+    EmailTaken,
+    #[error("this account is blocked")]
+    Blocked,
+    #[error("too many attempts, try again later")]
+    TooManyAttempts {
+        /// Seconds to wait, also sent as the `Retry-After` header.
+        retry_after: u64,
+    },
+    #[error("JWT_SECRET is not set")]
+    MissingSecret,
+    #[error("the JWT secret must be at least {min} bytes long")]
+    WeakSecret { min: usize },
+    #[error("no encryption key configured")]
+    MissingEncryptionKey,
+    #[error("could not sign token: {0}")]
+    Signing(#[source] jsonwebtoken::errors::Error),
+    #[error("password hashing failed: {0}")]
+    Password(#[from] bcrypt::BcryptError),
+    #[error("{0}")]
+    Encryption(&'static str),
+    #[error("call Accounts::with_email to send emails")]
+    EmailNotConfigured,
+    #[error("could not send email: {0}")]
+    Mail(#[from] MailError),
+    #[error("store error: {0}")]
+    Store(#[from] StoreError),
+    #[error("{0}")]
+    Internal(String),
+}
+
+impl ResponseError for AuthError {
+    fn status_code(&self) -> StatusCode {
+        match self {
+            Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+            Self::Forbidden(_) | Self::Blocked => StatusCode::FORBIDDEN,
+            Self::Invalid(_) | Self::PasswordTooShort { .. } => StatusCode::BAD_REQUEST,
+            Self::UsernameTaken | Self::EmailTaken => StatusCode::CONFLICT,
+            Self::TooManyAttempts { .. } => StatusCode::TOO_MANY_REQUESTS,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    fn error_response(&self) -> HttpResponse {
+        let status = self.status_code();
+        let message = if status.is_server_error() {
+            tracing::error!(error = %self, "authentication error");
+            "internal server error".to_string()
+        } else {
+            self.to_string()
+        };
+        let mut response = HttpResponse::build(status);
+        if let Self::TooManyAttempts { retry_after } = self {
+            response.insert_header((header::RETRY_AFTER, retry_after.to_string()));
+        }
+        response.json(serde_json::json!({ "message": message }))
+    }
+}
