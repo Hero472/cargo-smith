@@ -31,7 +31,7 @@ pub(super) struct Inner {
     pub(super) users: Box<dyn UserStore>,
     pub(super) sessions: Box<dyn SessionStore>,
     pub(super) config: AccountsConfig,
-    limiter: LoginLimiter,
+    pub(super) limiter: LoginLimiter,
     requests: Limiter,
 }
 

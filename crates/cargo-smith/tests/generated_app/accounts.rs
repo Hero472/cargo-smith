@@ -41,14 +41,25 @@ pub fn check(app: &Server, admin_password: &str) {
     let unverified = login("ana@x.test");
     assert_eq!(unverified.0, 401);
     assert_eq!(unverified, login("nobody@x.test"));
-    assert_eq!(verify(json!({ "token": "wrong" })), 400);
-    assert_eq!(verify(json!({ "token": token })), 200);
+    let password = "correct horse";
     assert_eq!(verify(json!({ "token": token })), 400);
+    let wrong = json!({ "token": token, "password": "wrong" });
+    assert_eq!(verify(wrong), 403);
+    let wrong = json!({ "token": "wrong", "password": password });
+    assert_eq!(verify(wrong), 400);
+    assert_eq!(verify(json!({ "token": token, "password": password })), 200);
+    assert_eq!(verify(json!({ "token": token, "password": password })), 400);
     assert_eq!(register("bob", "bob@x.test", "correct horse").0, 201);
     app.wait_for_output("Hi bob,");
     let code = app.wait_for_output("or this code: ");
-    assert_eq!(verify(json!({ "email": "bob@x.test", "code": "x" })), 400);
-    assert_eq!(verify(json!({ "email": "bob@x.test", "code": code })), 200);
+    assert_eq!(
+        verify(json!({ "email": "bob@x.test", "code": "x", "password": password })),
+        400
+    );
+    assert_eq!(
+        verify(json!({ "email": "bob@x.test", "code": code, "password": password })),
+        200
+    );
     for email in ["bob@x.test", "nobody@x.test"] {
         let body = json!({ "email": email });
         let resend = app.call("POST", "/auth/verify-email/resend", "", body);

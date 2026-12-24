@@ -48,9 +48,11 @@ pub async fn verify_email(
     body: web::Json<VerifyEmailRequest>,
 ) -> Result<impl Responder, AppError> {
     match body.into_inner() {
-        VerifyEmailRequest::Link { token } => accounts.verify_email(&token).await?,
-        VerifyEmailRequest::Code { email, code } => {
-            accounts.verify_email_code(&email, &code, ip(&req)).await?
+        VerifyEmailRequest::Link { token, password } => {
+            accounts.verify_email(&token, &password, ip(&req)).await?
+        }
+        VerifyEmailRequest::Code { email, code, password } => {
+            accounts.verify_email_code(&email, &code, &password, ip(&req)).await?
         }
     }
     Ok(ApiResponse::<()>::success("email verified"))

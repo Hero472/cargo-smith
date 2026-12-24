@@ -26,10 +26,8 @@ pub enum Message {
     /// Asks the user to prove that the address is theirs. Offer the link, the code
     /// or both, and say to ignore the email if they did not register.
     VerifyEmail {
-        /// For a link to a page of yours with a confirm button, which passes it to
-        /// [`verify_email`](crate::Accounts::verify_email). Works for 24 hours.
-        ///
-        /// Don't confirm when the page is only opened: mail scanners do that too.
+        /// For a link to a page of yours that asks for the password and passes both
+        /// to [`verify_email`](crate::Accounts::verify_email). Works for 24 hours.
         token: String,
         /// Six digits to type in, for
         /// [`verify_email_code`](crate::Accounts::verify_email_code). Works for 10
