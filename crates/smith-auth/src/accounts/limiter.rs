@@ -1,7 +1,7 @@
 //! Slows down guessing passwords, codes and who has an account.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -10,22 +10,33 @@ use actix_web::HttpRequest;
 use crate::AuthError;
 use crate::common::lock;
 
-/// How many failed logins are allowed per account and per IP address.
+/// How many failed logins are allowed.
+///
+/// Counting only per account would let anyone lock a user out by failing on
+/// purpose. So most of the limits are per address, and need the `ip` of
+/// [`Accounts::login`](crate::Accounts::login).
 #[derive(Debug, Clone, Copy)]
 pub struct LoginLimits {
-    pub per_account: u32,
-    /// Higher than `per_account`, because offices and mobile networks share addresses.
+    /// For one account from one IP address.
+    pub per_account_and_ip: u32,
+    /// For all accounts from one IP address. Higher, because offices and mobile
+    /// networks share addresses.
     pub per_ip: u32,
+    /// For one account from all addresses together, against guessing from many at
+    /// once. Addresses where the user logged in before are exempt.
+    pub per_account: u32,
     /// How long failures count, from the first one.
     pub window: Duration,
 }
 
 impl Default for LoginLimits {
-    /// 10 failures per account and 50 per IP address, every 15 minutes.
+    /// 10 per account and address, 50 per address and 100 per account, every 15
+    /// minutes.
     fn default() -> Self {
         Self {
-            per_account: 10,
+            per_account_and_ip: 10,
             per_ip: 50,
+            per_account: 100,
             window: Duration::from_secs(15 * 60),
         }
     }
@@ -53,6 +64,7 @@ pub(crate) enum Key {
     /// A username or an email.
     Name(String),
     Ip(IpAddr),
+    NameAndIp(String, Option<IpAddr>),
 }
 
 struct Count {
@@ -121,35 +133,86 @@ impl Limiter {
 pub(crate) struct LoginLimiter {
     limits: LoginLimits,
     failures: Limiter,
+    /// When a name last logged in from an address.
+    known: Mutex<HashMap<(String, IpAddr), Instant>>,
 }
+
+const KNOWN_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const MAX_KNOWN: usize = 100_000;
 
 impl LoginLimiter {
     pub fn new(limits: LoginLimits) -> Self {
         Self {
             limits,
             failures: Limiter::new(limits.window),
+            known: Mutex::default(),
         }
     }
 
     /// Counts an attempt as failed before its password is checked, so parallel
     /// requests cannot exceed the limit. Call [`succeeded`](Self::succeeded) after.
-    pub fn attempt(&self, account: &str, ip: Option<IpAddr>) -> Result<(), AuthError> {
-        let account = (Key::Name(account.to_string()), self.limits.per_account);
-        let ip = ip.map(|ip| (Key::Ip(network(ip)), self.limits.per_ip));
-        let keys: Vec<_> = std::iter::once(account).chain(ip).collect();
-        self.failures.attempt(&keys)
+    pub fn attempt(&self, name: &str, ip: Option<IpAddr>) -> Result<(), AuthError> {
+        self.failures.attempt(&self.keys(name, ip))
     }
 
-    /// Clears the account's failures and takes back this attempt for the address.
+    /// Clears the failures of this name and address, and takes back this attempt
+    /// from the shared counts.
     ///
-    /// The address keeps its other failures: otherwise an attacker could reset
-    /// them by logging in to an account of their own.
-    pub fn succeeded(&self, account: &str, ip: Option<IpAddr>) {
+    /// Those keep their other failures: otherwise an attacker could reset the count
+    /// of an address by logging in to an account of their own.
+    pub fn succeeded(&self, name: &str, ip: Option<IpAddr>) {
+        let keys = self.keys(name, ip);
         let mut failures = lock(&self.failures.counts);
-        failures.remove(&Key::Name(account.to_string()));
-        if let Some(c) = ip.and_then(|ip| failures.get_mut(&Key::Ip(network(ip)))) {
-            c.count = c.count.saturating_sub(1);
+        for (key, _) in keys {
+            if matches!(key, Key::NameAndIp(..)) {
+                failures.remove(&key);
+            } else if let Some(c) = failures.get_mut(&key) {
+                c.count = c.count.saturating_sub(1);
+            }
         }
+    }
+
+    /// Exempts an address where the user logged in from the limit per account.
+    pub fn remember(&self, name: &str, ip: Option<IpAddr>) {
+        let Some(ip) = ip else { return };
+        let mut known = lock(&self.known);
+        if known.len() >= MAX_KNOWN {
+            known.retain(|_, since| since.elapsed() < KNOWN_FOR);
+        }
+        if known.len() >= MAX_KNOWN {
+            // Only means that the limit applies again until the next login.
+            known.clear();
+        }
+        known.insert((name.to_string(), network(ip)), Instant::now());
+    }
+
+    /// Forgets the failures and the known addresses of a name.
+    pub fn reset(&self, name: &str) {
+        lock(&self.failures.counts).retain(|key, _| match key {
+            Key::Name(other) | Key::NameAndIp(other, _) => other != name,
+            Key::Ip(_) => true,
+        });
+        lock(&self.known).retain(|(other, _), _| other != name);
+    }
+
+    fn keys(&self, name: &str, ip: Option<IpAddr>) -> Vec<(Key, u32)> {
+        let ip = ip.map(network);
+        let both = Key::NameAndIp(name.to_string(), ip);
+        let mut keys = vec![(both, self.limits.per_account_and_ip)];
+        // Without an address, the first limit already covers the whole account.
+        if let Some(ip) = ip {
+            keys.push((Key::Ip(ip), self.limits.per_ip));
+            if !self.is_known(name, ip) {
+                keys.push((Key::Name(name.to_string()), self.limits.per_account));
+            }
+        }
+        keys
+    }
+
+    fn is_known(&self, name: &str, network: IpAddr) -> bool {
+        lock(&self.known)
+            .get(&(name.to_string(), network))
+            .is_some_and(|since| since.elapsed() < KNOWN_FOR)
     }
 }
 
@@ -172,14 +235,10 @@ fn network(ip: IpAddr) -> IpAddr {
 pub fn client_ip(req: &HttpRequest, behind_proxy: bool) -> Option<IpAddr> {
     if behind_proxy {
         let header = req.headers().get_all("X-Forwarded-For").last()?;
-        header
-            .to_str()
-            .ok()?
-            .rsplit(',')
-            .next()?
-            .trim()
-            .parse()
-            .ok()
+        let address = header.to_str().ok()?.rsplit(',').next()?.trim();
+        // Some proxies add the port.
+        let with_port = || address.parse().ok().map(|a: SocketAddr| a.ip());
+        address.parse().ok().or_else(with_port)
     } else {
         req.peer_addr().map(|addr| addr.ip())
     }
@@ -192,47 +251,88 @@ mod tests {
 
     fn limiter(window: Duration) -> LoginLimiter {
         LoginLimiter::new(LoginLimits {
-            per_account: 2,
+            per_account_and_ip: 2,
             per_ip: 3,
+            per_account: 4,
             window,
         })
     }
 
+    fn ip(last: u8) -> Option<IpAddr> {
+        Some(IpAddr::from([1, 2, 3, last]))
+    }
+
+    const MINUTE: Duration = Duration::from_secs(60);
+
     #[test]
-    fn limits_accounts_and_addresses() {
-        let limiter = limiter(Duration::from_secs(60));
-        let ip = Some(IpAddr::from([1, 2, 3, 4]));
-        assert!(limiter.attempt("ana", ip).is_ok());
-        assert!(limiter.attempt("ana", ip).is_ok());
+    fn strangers_only_lock_themselves_out() {
+        let limiter = limiter(MINUTE);
+        for _ in 0..2 {
+            limiter.attempt("ana", ip(1)).unwrap();
+        }
         assert!(matches!(
-            limiter.attempt("ana", None),
+            limiter.attempt("ana", ip(1)),
             Err(AuthError::TooManyAttempts {
                 retry_after: 1..=60
             })
         ));
-        assert!(limiter.attempt("bob", ip).is_ok());
-        assert!(limiter.attempt("eva", ip).is_err());
-        assert!(limiter.attempt("eva", None).is_ok());
+        assert!(limiter.attempt("ana", ip(2)).is_ok());
     }
 
     #[test]
-    fn success_does_not_clear_the_address() {
-        let limiter = limiter(Duration::from_secs(60));
-        let ip = Some(IpAddr::from([1, 2, 3, 4]));
-        for _ in 0..2 {
-            limiter.attempt("victim", ip).unwrap();
+    fn limits_one_address_guessing_many_accounts() {
+        let limiter = limiter(MINUTE);
+        for name in ["ana", "bob", "eva"] {
+            limiter.attempt(name, ip(1)).unwrap();
         }
-        limiter.attempt("attacker", ip).unwrap();
-        limiter.succeeded("attacker", ip);
-        limiter.attempt("other", ip).unwrap();
-        assert!(limiter.attempt("other", ip).is_err());
+        assert!(limiter.attempt("max", ip(1)).is_err());
+        assert!(limiter.attempt("max", ip(2)).is_ok());
+    }
+
+    #[test]
+    fn limits_many_addresses_except_known_ones() {
+        let limiter = limiter(MINUTE);
+        limiter.attempt("ana", ip(100)).unwrap();
+        limiter.succeeded("ana", ip(100));
+        limiter.remember("ana", ip(100));
+        for last in 1..=4 {
+            limiter.attempt("ana", ip(last)).unwrap();
+        }
+        assert!(limiter.attempt("ana", ip(5)).is_err());
+        assert!(limiter.attempt("ana", ip(100)).is_ok());
+        assert!(limiter.attempt("bob", ip(5)).is_ok());
+
+        limiter.reset("ana");
+        assert!(limiter.attempt("ana", ip(5)).is_ok());
+    }
+
+    #[test]
+    fn success_does_not_clear_shared_counts() {
+        let limiter = limiter(MINUTE);
+        for _ in 0..2 {
+            limiter.attempt("victim", ip(1)).unwrap();
+        }
+        limiter.attempt("attacker", ip(1)).unwrap();
+        limiter.succeeded("attacker", ip(1));
+        limiter.attempt("other", ip(1)).unwrap();
+        assert!(limiter.attempt("other", ip(1)).is_err());
+    }
+
+    #[test]
+    fn without_an_address_the_account_is_limited() {
+        let limiter = limiter(MINUTE);
+        for _ in 0..2 {
+            limiter.attempt("ana", None).unwrap();
+        }
+        assert!(limiter.attempt("ana", None).is_err());
+        assert!(limiter.attempt("ana", ip(1)).is_ok());
     }
 
     #[test]
     fn failures_expire() {
         let limiter = limiter(Duration::ZERO);
         for _ in 0..5 {
-            assert!(limiter.attempt("ana", None).is_ok());
+            assert!(limiter.attempt("ana", ip(1)).is_ok());
         }
     }
 
@@ -252,5 +352,14 @@ mod tests {
             .to_http_request();
         assert_eq!(client_ip(&req, false), Some(IpAddr::from([10, 0, 0, 1])));
         assert_eq!(client_ip(&req, true), Some(IpAddr::from([1, 2, 3, 4])));
+        for (header, expected) in [
+            ("1.2.3.4:567", "1.2.3.4"),
+            ("[2001:db8::1]:567", "2001:db8::1"),
+        ] {
+            let req = TestRequest::default()
+                .insert_header(("X-Forwarded-For", header))
+                .to_http_request();
+            assert_eq!(client_ip(&req, true), Some(expected.parse().unwrap()));
+        }
     }
 }

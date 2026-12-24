@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Password reset with a link by email, and an email whenever a password changes.
 - Registrations, requests for emails and code attempts are limited per IP address.
 - Users can be blocked until a date.
-- Failed logins are limited per account and per IP address.
+- Failed logins are limited per account and IP address, so strangers cannot lock a user out.
 - Refresh tokens issued by `Accounts` work once. Using one again ends that login, except for a
   retry within 30 seconds, in case the reply was lost.
 - `MemoryUsers` and `MemorySessions`, for tests and experiments.

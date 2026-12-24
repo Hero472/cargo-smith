@@ -146,10 +146,14 @@ accounts.delete_user(&user.id).await?;
 - `create_user` also takes a role. Generated projects use it to create the first admin from
   `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
 - Changing a password ends all logins of that user.
-- After 10 failed logins for an account, or 50 from one IP address, `login` answers 429 until 15
-  minutes have passed since the first. One IP address can also register, ask for emails and try
+- After 10 failed logins for an account from one IP address, or 50 for any accounts, `login` answers
+  429 to that address until 15 minutes have passed since the first. Pass the address, or strangers
+  can lock users out by failing on purpose.
+- After 100 failures for an account from all addresses together, only addresses where the user
+  logged in during the last 30 days can still try. Resetting the password lifts this.
+- One IP address can also register, ask for emails and try
   codes 30 times in 15 minutes. Change this and other settings with `Accounts::with_config`.
-  Counts are kept in memory, per server process.
+  Counts and known addresses are kept in memory, per server process.
 
 Generated projects have these routes:
 

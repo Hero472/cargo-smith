@@ -96,7 +96,7 @@ impl Accounts {
         self.discard_links(&link.email, Purpose::VerifyEmail)
             .await?;
         for name in [&user.username, &link.email] {
-            self.inner.limiter.succeeded(name, None);
+            self.inner.limiter.reset(name);
         }
         self.password_changed(&user).await
     }
@@ -138,7 +138,7 @@ mod tests {
         let config = AccountsConfig {
             verified_email_required: true,
             login_limits: LoginLimits {
-                per_account: 2,
+                per_account_and_ip: 2,
                 ..Default::default()
             },
             ..Default::default()

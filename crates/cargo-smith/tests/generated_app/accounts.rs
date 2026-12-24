@@ -86,6 +86,18 @@ pub fn check(app: &Server, admin_password: &str) {
     let new = login_body("bob", "battery staple");
     assert_eq!(app.call("POST", "/auth/login", "", new).0, 200);
 
+    // A stranger who keeps failing is stopped, but does not lock Ana out.
+    let login_from = |ip: &str, password: &str| {
+        let headers = format!("X-Forwarded-For: {ip}\r\n");
+        let body = login_body("ana", password);
+        app.call("POST", "/auth/login", &headers, body).0
+    };
+    for _ in 0..10 {
+        assert_eq!(login_from("1.1.1.1", "wrong"), 401);
+    }
+    assert_eq!(login_from("1.1.1.1", "wrong"), 429);
+    assert_eq!(login_from("2.2.2.2", "correct horse"), 200);
+
     let (status, body) = login("ana@x.test");
     assert_eq!(status, 200, "{body}");
 

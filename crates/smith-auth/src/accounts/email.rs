@@ -352,7 +352,7 @@ mod tests {
     async fn limits_passwords_tried_with_a_link() {
         let config = AccountsConfig {
             login_limits: LoginLimits {
-                per_account: 1,
+                per_account_and_ip: 1,
                 ..Default::default()
             },
             ..Default::default()

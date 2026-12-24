@@ -181,7 +181,8 @@ impl Accounts {
     /// Checks a username or email, and a password.
     ///
     /// Pass the client's address, for example from [`client_ip`](crate::client_ip),
-    /// to also limit failures per address.
+    /// to limit failures per address. **Without it, anyone can lock a user out** by
+    /// failing on purpose.
     ///
     /// # Errors
     /// [`AuthError::Unauthorized`] if they are wrong or the email still has to be
@@ -224,6 +225,10 @@ impl Accounts {
             })
             .ok_or_else(rejected)?;
         self.inner.limiter.succeeded(&name, ip);
+        // The user may type the other one next time.
+        for name in std::iter::once(&user.username).chain(&user.email) {
+            self.inner.limiter.remember(name, ip);
+        }
 
         // Only someone who knows the password may learn this.
         if user.is_blocked() {
@@ -235,7 +240,7 @@ impl Accounts {
     /// Changes a password and ends all logins of the user, including the current one.
     /// After [`with_email`](Self::with_email), it also tells the user by email.
     ///
-    /// Wrong current passwords count towards the login limit of the account.
+    /// Wrong current passwords are limited like failed logins.
     pub async fn change_password(
         &self,
         user_id: &str,
@@ -245,11 +250,13 @@ impl Accounts {
         validation::check_password(new, self.inner.config.min_password_length)?;
         let user = self.inner.users.find_by_id(user_id).await?;
         let user = user.ok_or(AuthError::Unauthorized("user no longer exists"))?;
-        self.inner.limiter.attempt(&user.username, None)?;
+        // Apart from logins, so strangers have no effect here.
+        let attempts = format!("change password: {user_id}");
+        self.inner.limiter.attempt(&attempts, None)?;
         if !password::verify_async(current, user.password_hash.as_deref()).await? {
             return Err(AuthError::Forbidden("wrong current password".into()));
         }
-        self.inner.limiter.succeeded(&user.username, None);
+        self.inner.limiter.succeeded(&attempts, None);
 
         let hash = password::hash_async(new).await?;
         self.inner
@@ -468,7 +475,7 @@ mod tests {
     async fn limits_failed_logins() {
         let config = AccountsConfig {
             login_limits: LoginLimits {
-                per_account: 1,
+                per_account_and_ip: 1,
                 ..Default::default()
             },
             ..Default::default()
@@ -480,6 +487,39 @@ mod tests {
             accounts.login("ana", "wrong", None).await,
             Err(AuthError::TooManyAttempts { .. })
         ));
+    }
+
+    #[actix_web::test]
+    async fn strangers_cannot_lock_a_user_out() {
+        let config = AccountsConfig {
+            login_limits: LoginLimits {
+                per_account_and_ip: 1,
+                per_account: 3,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let accounts =
+            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config);
+        let ana = registration("ana", PASSWORD);
+        accounts.register(ana, None).await.unwrap();
+        let ip = |last| Some(IpAddr::from([1, 2, 3, last]));
+        let limited = async |name, last| {
+            let result = accounts.login(name, "wrong", ip(last)).await;
+            matches!(result, Err(AuthError::TooManyAttempts { .. }))
+        };
+
+        // Ana logs in at home with her username.
+        accounts.login("ana", PASSWORD, ip(100)).await.unwrap();
+        // One stranger, then many
+        assert!(!limited("ana@example.com", 1).await);
+        assert!(limited("ana@example.com", 1).await);
+        assert!(!limited("ana@example.com", 2).await);
+        assert!(!limited("ana@example.com", 3).await);
+        assert!(limited("ana@example.com", 4).await);
+        // At home she can still log in, also with her email.
+        let login = accounts.login("ana@example.com", PASSWORD, ip(100));
+        login.await.unwrap();
     }
 
     #[actix_web::test]
