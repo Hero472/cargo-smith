@@ -1,0 +1,280 @@
+//! Lets users who forgot their password choose a new one, with a link.
+//!
+//! There is no code as for verifying an email. Someone could request one for many
+//! accounts and try a few on each, until one is right.
+
+use std::net::IpAddr;
+use std::time::SystemTime;
+
+use super::mailer::Message;
+use super::messages::in_background;
+use super::{Accounts, validation};
+use crate::auth::password;
+use crate::stores::{Purpose, UserChange, UserRecord};
+use crate::{AuthError, AuthService};
+
+const REJECTED: AuthError = AuthError::Invalid("invalid or expired link");
+
+impl Accounts {
+    /// Emails a link to choose a new password. Call it from a request handler.
+    ///
+    /// It answers before looking for the account, so neither the result nor the time
+    /// tells whether there is one. An address gets at most one link a minute and 3
+    /// an hour.
+    ///
+    /// # Errors
+    /// [`AuthError::Invalid`] if it is not an email address, and
+    /// [`AuthError::TooManyAttempts`] after many requests from the same IP address.
+    pub async fn request_password_reset(
+        &self,
+        email: &str,
+        ip: Option<IpAddr>,
+    ) -> Result<(), AuthError> {
+        self.email_sender()?;
+        let email = validation::normalize(email);
+        validation::check_email(&email)?;
+        self.limit_requests(ip)?;
+        let accounts = self.clone();
+        in_background(async move {
+            let sender = accounts.email_sender()?;
+            let Some(user) = accounts.inner.users.find_by_email(&email).await? else {
+                return Ok(());
+            };
+            let token = accounts.create_link(&user, &email, Purpose::ResetPassword, None);
+            let token = token.await?;
+            let message = Message::ResetPassword { token };
+            sender.send(&user, &email, message).await
+        });
+        Ok(())
+    }
+
+    /// Sets a new password with the token from the link, and ends all logins of the
+    /// user. The link works once, for an hour.
+    ///
+    /// It also verifies the email, since the user received the link there. This is
+    /// how to recover an email that someone else registered with. A blocked user
+    /// stays blocked.
+    ///
+    /// # Errors
+    /// [`AuthError::Invalid`] if the token is wrong or expired, and
+    /// [`AuthError::PasswordTooShort`] or [`AuthError::Invalid`] if the password is
+    /// not acceptable, which does not use up the link.
+    pub async fn reset_password(&self, token: &str, new: &str) -> Result<(), AuthError> {
+        validation::check_password(new, self.inner.config.min_password_length)?;
+        let verifications = &self.email_sender()?.verifications;
+        let users = &self.inner.users;
+
+        // 1. Check the link
+        let link = verifications
+            .find_by_token(&AuthService::hash(token))
+            .await?
+            .filter(|v| v.purpose == Purpose::ResetPassword && v.expires_at > SystemTime::now())
+            .ok_or(REJECTED)?;
+        let user = users.find_by_id(&link.user_id).await?;
+        let user = user
+            .filter(|user| user.email.as_ref() == Some(&link.email))
+            .ok_or(REJECTED)?;
+
+        // 2. Use it up, and change the password
+        let hash = password::hash_async(new).await?;
+        if !verifications.take(&link.token_hash).await? {
+            return Err(REJECTED);
+        }
+        if !users.update(&user.id, UserChange::Password(hash)).await? {
+            return Err(REJECTED);
+        }
+        if user.email_verified_at.is_none() {
+            let change = UserChange::VerifyEmail {
+                address: link.email.clone(),
+                at: SystemTime::now(),
+            };
+            users.update(&user.id, change).await?;
+        }
+
+        // 3. Shut out whoever knew the old password, and let the user in
+        self.logout_everywhere(&user.id).await?;
+        self.discard_links(&link.email, Purpose::VerifyEmail)
+            .await?;
+        for name in [&user.username, &link.email] {
+            self.inner.limiter.succeeded(name, None);
+        }
+        self.password_changed(&user).await
+    }
+
+    /// Cancels pending resets and tells the user, in case it was someone else.
+    pub(super) async fn password_changed(&self, user: &UserRecord) -> Result<(), AuthError> {
+        let (Some(_), Some(address)) = (&self.email, user.email.clone()) else {
+            return Ok(());
+        };
+        self.discard_links(&address, Purpose::ResetPassword).await?;
+        let (accounts, user) = (self.clone(), user.clone());
+        in_background(async move {
+            let sender = accounts.email_sender()?;
+            sender.send(&user, &address, Message::PasswordChanged).await
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use actix_web::rt;
+
+    use super::*;
+    use crate::accounts::messages::{RESEND_AFTER, limits};
+    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration};
+    use crate::{
+        AccountsConfig, DefaultRoles, LoginLimits, MemorySessions, MemoryUsers,
+        MemoryVerifications, Verification,
+    };
+
+    const NEW: &str = "battery staple";
+
+    /// Ana exists, with an unverified email. No message was sent.
+    async fn setup() -> (Accounts, Inbox, UserRecord) {
+        let inbox = Inbox::default();
+        let config = AccountsConfig {
+            verified_email_required: true,
+            login_limits: LoginLimits {
+                per_account: 2,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let accounts =
+            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config)
+                .with_email(MemoryVerifications::default(), inbox.clone());
+        let ana = registration("ana", PASSWORD);
+        let user = accounts.create_user(ana, &DefaultRoles::User).await;
+        (accounts, inbox, user.unwrap())
+    }
+
+    /// Requests a reset and returns the token, which arrives as message `count`.
+    async fn request(accounts: &Accounts, inbox: &Inbox, count: usize) -> String {
+        accounts.request_password_reset(EMAIL, None).await.unwrap();
+        match inbox.wait_for(count).await.message {
+            Message::ResetPassword { token } => token,
+            _ => panic!("message {count} does not reset a password"),
+        }
+    }
+
+    /// Changes the links, for example to pretend that time passed.
+    async fn edit(accounts: &Accounts, change: impl Fn(&mut Verification)) {
+        let store = &accounts.email_sender().unwrap().verifications;
+        let links = store.find_by_email(EMAIL, Purpose::ResetPassword).await;
+        for mut link in links.unwrap() {
+            store.take(&link.token_hash).await.unwrap();
+            change(&mut link);
+            store.create(link).await.unwrap();
+        }
+    }
+
+    #[actix_web::test]
+    async fn resets_once_and_ends_logins() {
+        let (accounts, inbox, user) = setup().await;
+        let ttl = Duration::from_secs(60);
+        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        // Locked out by failed logins, with both names.
+        for name in ["ana", "ana", EMAIL, EMAIL] {
+            assert!(accounts.login(name, "wrong", None).await.is_err());
+        }
+
+        let token = request(&accounts, &inbox, 1).await;
+        assert!(accounts.reset_password("wrong", NEW).await.is_err());
+        // An unacceptable password does not use up the link.
+        assert!(accounts.reset_password(&token, "short").await.is_err());
+        accounts.reset_password(&token, NEW).await.unwrap();
+        assert!(accounts.reset_password(&token, PASSWORD).await.is_err());
+
+        assert!(accounts.session_user(&cookie).await.unwrap().is_none());
+        for name in ["ana", EMAIL] {
+            accounts.login(name, NEW, None).await.unwrap();
+        }
+        assert!(accounts.login("ana", PASSWORD, None).await.is_err());
+        let notice = inbox.wait_for(2).await.message;
+        assert!(matches!(notice, Message::PasswordChanged));
+    }
+
+    /// Someone registered with Ana's email. She takes it over.
+    #[actix_web::test]
+    async fn recovers_a_taken_email() {
+        let (accounts, inbox, user) = setup().await;
+        accounts.send_verification(&user.id).await.unwrap();
+        let (verification, _) = inbox.secrets(1).await;
+        let token = request(&accounts, &inbox, 2).await;
+        accounts.reset_password(&token, NEW).await.unwrap();
+        let user = accounts.login(EMAIL, NEW, None).await.unwrap();
+        assert!(user.email_verified_at.is_some());
+        let old = accounts.verify_email(&verification, NEW, None).await;
+        assert!(old.is_err());
+    }
+
+    #[actix_web::test]
+    async fn links_are_only_for_their_purpose() {
+        let (accounts, inbox, user) = setup().await;
+        accounts.send_verification(&user.id).await.unwrap();
+        let (verification, _) = inbox.secrets(1).await;
+        let reset = request(&accounts, &inbox, 2).await;
+        assert!(accounts.reset_password(&verification, NEW).await.is_err());
+        let verified = accounts.verify_email(&reset, PASSWORD, None).await;
+        assert!(verified.is_err());
+    }
+
+    #[actix_web::test]
+    async fn links_stop_working() {
+        let (accounts, inbox, user) = setup().await;
+        // After an hour
+        let token = request(&accounts, &inbox, 1).await;
+        let (ttl, _) = limits(Purpose::ResetPassword);
+        edit(&accounts, |link| link.expires_at -= ttl).await;
+        assert!(accounts.reset_password(&token, NEW).await.is_err());
+
+        // After changing the password
+        let token = request(&accounts, &inbox, 2).await;
+        let change = accounts.change_password(&user.id, PASSWORD, "another password");
+        change.await.unwrap();
+        assert!(accounts.reset_password(&token, NEW).await.is_err());
+        let notice = inbox.wait_for(3).await.message;
+        assert!(matches!(notice, Message::PasswordChanged));
+
+        // After changing the email
+        let token = request(&accounts, &inbox, 4).await;
+        let change = UserChange::Email {
+            address: "new@example.com".into(),
+            verified_at: None,
+        };
+        accounts.inner.users.update(&user.id, change).await.unwrap();
+        assert!(accounts.reset_password(&token, NEW).await.is_err());
+    }
+
+    #[actix_web::test]
+    async fn blocked_users_stay_blocked() {
+        let (accounts, inbox, user) = setup().await;
+        accounts.block(&user.id, None, None).await.unwrap();
+        let token = request(&accounts, &inbox, 1).await;
+        accounts.reset_password(&token, NEW).await.unwrap();
+        let login = accounts.login("ana", NEW, None).await;
+        assert!(matches!(login, Err(AuthError::Blocked)));
+    }
+
+    #[actix_web::test]
+    async fn limits_links_without_telling() {
+        let (accounts, inbox, _) = setup().await;
+        let first = request(&accounts, &inbox, 1).await;
+        let (_, max) = limits(Purpose::ResetPassword);
+        for count in 2..=max {
+            edit(&accounts, |link| link.sent_at -= RESEND_AFTER).await;
+            request(&accounts, &inbox, count).await;
+        }
+        edit(&accounts, |link| link.sent_at -= RESEND_AFTER).await;
+        for email in [EMAIL, "nobody@example.com"] {
+            accounts.request_password_reset(email, None).await.unwrap();
+        }
+        rt::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(inbox.count(), max);
+        // The user is never left without a link.
+        accounts.reset_password(&first, NEW).await.unwrap();
+    }
+}

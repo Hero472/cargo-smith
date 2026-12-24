@@ -71,7 +71,7 @@ async fn example(auth: AuthService) -> Result<(), smith_auth::AuthError> {
 - **Guards:** `RequireAuth`, `RequireAnyRole`, `RequireAdmin`, `RequireUser`, `RequireGuest`, or
   your own roles with `define_custom_roles!`. They work the same for tokens and sessions.
 - **Failed logins** are limited per account and per IP address, in the memory of each process.
-- **Email verification** with a link or a code, after `with_email`. With `verified_email_required`,
+- **Email verification** with a link or a code, and **password reset** with a link, after `with_email`. With `verified_email_required`,
   strangers cannot find out whether an email has an account.
 - **Encryption:** `encrypt` and `decrypt` (AES-256-GCM), after `with_encryption_key`.
 

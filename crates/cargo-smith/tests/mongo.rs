@@ -186,7 +186,7 @@ async fn stores_verifications() {
         purpose: Purpose::VerifyEmail,
         email: format!("{user}@x.test"),
         token_hash: token.into(),
-        code_hash: "code".into(),
+        code_hash: None,
         code_attempts: 0,
         sent_at: now,
         expires_at: now + Duration::from_secs(60),

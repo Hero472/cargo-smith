@@ -109,7 +109,7 @@ When publishing, release `smith-auth` before `cargo-smith`, which depends on it.
 
 ## Roadmap
 
-- [ ] Password reset and changing the email
+- [ ] Changing the email
 - [ ] Two-factor login
 - [ ] Login with Google or GitHub
 - [ ] PostgreSQL and SQLite

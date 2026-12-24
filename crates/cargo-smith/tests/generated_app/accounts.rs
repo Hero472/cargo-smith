@@ -66,6 +66,26 @@ pub fn check(app: &Server, admin_password: &str) {
         assert_eq!(resend.0, 200);
     }
 
+    // A forgotten password
+    for email in ["bob@x.test", "nobody@x.test"] {
+        let body = json!({ "email": email });
+        let forgot = app.call("POST", "/auth/forgot-password", "", body);
+        assert_eq!(forgot.0, 200);
+    }
+    let token = app.wait_for_output("http://localhost:3000/reset-password?token=");
+    let reset = |token: &str, new: &str| {
+        let body = json!({ "token": token, "new_password": new });
+        app.call("POST", "/auth/reset-password", "", body).0
+    };
+    assert_eq!(reset("wrong", "battery staple"), 400);
+    assert_eq!(reset(&token, "short"), 400);
+    assert_eq!(reset(&token, "battery staple"), 200);
+    assert_eq!(reset(&token, "battery staple"), 400);
+    app.wait_for_output("Hi bob, your password was changed.");
+    assert_eq!(login("bob").0, 401);
+    let new = login_body("bob", "battery staple");
+    assert_eq!(app.call("POST", "/auth/login", "", new).0, 200);
+
     let (status, body) = login("ana@x.test");
     assert_eq!(status, 200, "{body}");
 

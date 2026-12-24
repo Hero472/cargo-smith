@@ -3,55 +3,25 @@
 //! Strangers can call most of this, so neither the answers nor the time they take
 //! may depend on whether an account exists.
 
-use std::collections::HashSet;
 use std::net::IpAddr;
-use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-use actix_web::rt;
 use aes_gcm::aead::{OsRng, rand_core::RngCore};
 
-use super::limiter::{Key, Limiter};
-use super::mailer::{Email, Mailer, Message};
+use super::limiter::Key;
+use super::mailer::Message;
+use super::messages::in_background;
 use super::{Accounts, validation};
 use crate::auth::password;
-use crate::common::lock;
-use crate::stores::{Purpose, UserChange, UserRecord, Verification, VerificationStore};
-use crate::{AuthError, AuthService, generate_secret};
+use crate::stores::{Purpose, UserChange, UserRecord, Verification};
+use crate::{AuthError, AuthService};
 
-const LINK_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const CODE_TTL: Duration = Duration::from_secs(10 * 60);
-/// Together with `MAX_SENT` this allows 25 guesses a day out of a million codes.
+/// Together with the limit of messages this allows 25 guesses a day out of a million codes.
 const MAX_CODE_ATTEMPTS: u32 = 5;
-
-/// Messages to one address, so that nobody can flood an inbox. Messages are counted
-/// while their links work, which is for `LINK_TTL`.
-const RESEND_AFTER: Duration = Duration::from_secs(60);
-const MAX_SENT: usize = 5;
-/// At most one "you already have an account" in this time.
-const NOTICE_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The same answer for every reason, so it does not help with guessing.
 const REJECTED: AuthError = AuthError::Invalid("invalid or expired code");
-
-pub(super) struct EmailSender {
-    pub(super) verifications: Box<dyn VerificationStore>,
-    mailer: Box<dyn Mailer>,
-    /// Addresses a message is being prepared for.
-    preparing: Mutex<HashSet<String>>,
-    notices: Limiter,
-}
-
-impl EmailSender {
-    pub fn new(verifications: impl VerificationStore, mailer: impl Mailer) -> Self {
-        Self {
-            verifications: Box::new(verifications),
-            mailer: Box::new(mailer),
-            preparing: Mutex::default(),
-            notices: Limiter::new(NOTICE_WINDOW),
-        }
-    }
-}
 
 impl Accounts {
     /// Emails a link and a code to verify the user's email, for a user who is logged
@@ -151,7 +121,7 @@ impl Accounts {
         let token_hash = last.as_ref().map_or("none", |v| &v.token_hash);
         let allowed = verifications.count_attempt(token_hash, MAX_CODE_ATTEMPTS);
         let last = if allowed.await? { last } else { None };
-        let code_hash = last.as_ref().map(|v| v.code_hash.as_str());
+        let code_hash = last.as_ref().and_then(|v| v.code_hash.as_deref());
         let matches = password::verify_async(code.trim(), code_hash).await?;
 
         let verification = last.filter(|_| matches).ok_or(REJECTED)?;
@@ -177,12 +147,8 @@ impl Accounts {
                 return Ok(());
             };
             sender.notices.attempt(&[(Key::Name(email.clone()), 1)])?;
-            let email = Email {
-                to: email,
-                username: user.username,
-                message: Message::AlreadyRegistered,
-            };
-            Ok(sender.mailer.send(email).await?)
+            let message = Message::AlreadyRegistered;
+            sender.send(&user, &email, message).await
         });
     }
 
@@ -195,43 +161,13 @@ impl Accounts {
             return Ok(());
         }
 
-        let message = {
-            // Otherwise simultaneous requests would all pass the check below.
-            let _preparing = Preparing::start(&sender.preparing, address)?;
-
-            // 1. Check that not too many were sent
-            let now = SystemTime::now();
-            let sent = sender
-                .verifications
-                .find_by_email(address, Purpose::VerifyEmail);
-            check_sent(&sent.await?, now)?;
-
-            // 2. Store the hashes
-            let token = generate_secret();
-            let verification = Verification {
-                user_id: user.id.clone(),
-                purpose: Purpose::VerifyEmail,
-                email: address.clone(),
-                token_hash: AuthService::hash(&token),
-                code_hash: code.hash,
-                code_attempts: 0,
-                sent_at: now,
-                expires_at: now + LINK_TTL,
-            };
-            sender.verifications.create(verification).await?;
-            Message::VerifyEmail {
-                token,
-                code: code.plain,
-            }
+        let purpose = Purpose::VerifyEmail;
+        let token = self.create_link(user, address, purpose, Some(code.hash));
+        let message = Message::VerifyEmail {
+            token: token.await?,
+            code: code.plain,
         };
-
-        // 3. Send the secrets
-        let email = Email {
-            to: address.clone(),
-            username: user.username.clone(),
-            message,
-        };
-        Ok(sender.mailer.send(email).await?)
+        sender.send(user, address, message).await
     }
 
     async fn finish_verification(
@@ -262,75 +198,9 @@ impl Accounts {
         if !users.update(&verification.user_id, change).await? {
             return Err(REJECTED);
         }
-        // The other messages have no use anymore.
-        let others = verifications.find_by_email(&verification.email, verification.purpose);
-        for other in others.await? {
-            verifications.take(&other.token_hash).await?;
-        }
+        self.discard_links(&verification.email, verification.purpose)
+            .await?;
         Ok(())
-    }
-
-    fn email_sender(&self) -> Result<&EmailSender, AuthError> {
-        self.email.as_deref().ok_or(AuthError::EmailNotConfigured)
-    }
-}
-
-/// Runs a job without making the request wait, so its duration reveals nothing.
-///
-/// Heavy work in it can still slow down the next request. That is why jobs generate
-/// a [`Code`] before they know whether they need one.
-fn in_background(job: impl Future<Output = Result<(), AuthError>> + 'static) {
-    rt::spawn(async move {
-        match job.await {
-            Ok(()) | Err(AuthError::TooManyAttempts { .. }) => {}
-            Err(err) => tracing::error!(error = %err, "could not send an email"),
-        }
-    });
-}
-
-/// Keeps an address in the set until dropped.
-struct Preparing<'a> {
-    addresses: &'a Mutex<HashSet<String>>,
-    address: &'a str,
-}
-
-impl<'a> Preparing<'a> {
-    fn start(addresses: &'a Mutex<HashSet<String>>, address: &'a str) -> Result<Self, AuthError> {
-        if !lock(addresses).insert(address.to_string()) {
-            return Err(AuthError::TooManyAttempts {
-                retry_after: RESEND_AFTER.as_secs(),
-            });
-        }
-        Ok(Self { addresses, address })
-    }
-}
-
-impl Drop for Preparing<'_> {
-    fn drop(&mut self) {
-        lock(self.addresses).remove(self.address);
-    }
-}
-
-/// Whether another message may be sent, given the ones before.
-fn check_sent(sent: &[Verification], now: SystemTime) -> Result<(), AuthError> {
-    let active = || sent.iter().filter(|v| v.expires_at > now);
-    if let Some(last) = active().map(|v| v.sent_at).max() {
-        wait_until(last + RESEND_AFTER, now)?;
-    }
-    if active().count() >= MAX_SENT
-        && let Some(first_ends) = active().map(|v| v.expires_at).min()
-    {
-        wait_until(first_ends, now)?;
-    }
-    Ok(())
-}
-
-fn wait_until(time: SystemTime, now: SystemTime) -> Result<(), AuthError> {
-    match time.duration_since(now) {
-        Ok(left) if !left.is_zero() => Err(AuthError::TooManyAttempts {
-            retry_after: left.as_secs() + 1,
-        }),
-        _ => Ok(()),
     }
 }
 
@@ -362,55 +232,15 @@ fn random_digits() -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
-
-    use async_trait::async_trait;
+    use actix_web::rt;
 
     use super::*;
-    use crate::accounts::mailer::MailError;
-    use crate::accounts::test_utils::{PASSWORD, registration};
+    use crate::accounts::messages::{RESEND_AFTER, limits};
+    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration};
     use crate::{
         AccountsConfig, LoginLimits, MemorySessions, MemoryUsers, MemoryVerifications,
         Registration, RequestLimits,
     };
-
-    const EMAIL: &str = "ana@example.com";
-
-    #[derive(Clone, Default)]
-    struct Inbox(Arc<Mutex<Vec<Email>>>);
-
-    #[async_trait]
-    impl Mailer for Inbox {
-        async fn send(&self, email: Email) -> Result<(), MailError> {
-            lock(&self.0).push(email);
-            Ok(())
-        }
-    }
-
-    impl Inbox {
-        /// Waits for the message number `count`, which is sent in the background.
-        async fn wait_for(&self, count: usize) -> Email {
-            for _ in 0..1000 {
-                if let Some(email) = lock(&self.0).get(count - 1) {
-                    assert_eq!((&*email.to, &*email.username), (EMAIL, "ana"));
-                    return email.clone();
-                }
-                rt::time::sleep(Duration::from_millis(10)).await;
-            }
-            panic!("message {count} did not arrive");
-        }
-
-        async fn secrets(&self, count: usize) -> (String, String) {
-            match self.wait_for(count).await.message {
-                Message::VerifyEmail { token, code } => (token, code),
-                Message::AlreadyRegistered => panic!("not a verification"),
-            }
-        }
-
-        fn count(&self) -> usize {
-            lock(&self.0).len()
-        }
-    }
 
     /// Ana has registered and received the first message.
     async fn setup() -> (Accounts, Inbox, UserRecord) {
@@ -442,6 +272,9 @@ mod tests {
             store.create(verification).await.unwrap();
         }
     }
+
+    const LINK_TTL: Duration = limits(Purpose::VerifyEmail).0;
+    const MAX_SENT: usize = limits(Purpose::VerifyEmail).1;
 
     fn a_minute_ago(v: &mut Verification) {
         v.sent_at -= RESEND_AFTER;

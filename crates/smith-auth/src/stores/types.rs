@@ -86,6 +86,8 @@ pub enum UserChange {
 pub enum Purpose {
     /// Proves that the user receives messages at their email.
     VerifyEmail,
+    /// Sets a new password without knowing the old one.
+    ResetPassword,
 }
 
 impl Purpose {
@@ -93,18 +95,19 @@ impl Purpose {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::VerifyEmail => "verify_email",
+            Self::ResetPassword => "reset_password",
         }
     }
 
     /// The opposite of [`as_str`](Self::as_str).
     pub fn parse(name: &str) -> Option<Self> {
-        [Self::VerifyEmail]
+        [Self::VerifyEmail, Self::ResetPassword]
             .into_iter()
             .find(|purpose| purpose.as_str() == name)
     }
 }
 
-/// A message sent to a user, waiting for the link or the code in it to come back.
+/// A link sent to a user, waiting to be used.
 ///
 /// There can be several for the same user. It contains hashes only.
 #[derive(Clone)]
@@ -115,11 +118,12 @@ pub struct Verification {
     pub email: String,
     /// Unique.
     pub token_hash: String,
-    pub code_hash: String,
+    /// Of the code sent with the link, if there was one.
+    pub code_hash: Option<String>,
     /// How many times a code was tried.
     pub code_attempts: u32,
     pub sent_at: SystemTime,
-    /// When this can be deleted. The link works until then, the code for less.
+    /// When this can be deleted. The link works until then, a code for less.
     pub expires_at: SystemTime,
 }
 
