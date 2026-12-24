@@ -43,7 +43,7 @@ not send emails yet, but print them in the server's terminal. Copy the code from
 ```bash
 curl -X POST http://127.0.0.1:8080/auth/verify-email \
   -H "Content-Type: application/json" \
-  -d '{"email": "ana@example.com", "code": "123456"}'
+  -d '{"email": "ana@example.com", "code": "123456", "password": "correct horse"}'
 ```
 
 Log in with the username or the email:

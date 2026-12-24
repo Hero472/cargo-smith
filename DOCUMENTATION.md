@@ -158,7 +158,7 @@ Generated projects have these routes:
 | `POST /auth/register` | `username`, `email`, `password` | Public |
 | `POST /auth/login` | `username` (or email), `password` | Public |
 | `POST /auth/refresh` | `refresh_token` | Public, JWT only |
-| `POST /auth/verify-email` | `token`, or `email` and `code` | Public |
+| `POST /auth/verify-email` | `password` and `token`, or `password`, `email` and `code` | Public |
 | `POST /auth/verify-email/resend` | `email` | Public |
 | `GET /auth/me` | | |
 | `PUT /auth/password` | `current_password`, `new_password` | |
@@ -172,8 +172,8 @@ let accounts = accounts.with_email(MongoVerifications::new(&db).await?, my_maile
 
 accounts.register(registration, ip).await?;             // sends the first message
 accounts.resend_verification("ana@example.com", ip).await?;
-accounts.verify_email(&token).await?;                   // from the link, or
-accounts.verify_email_code("ana@example.com", "123456", ip).await?;
+accounts.verify_email(&token, password, ip).await?;     // from the link, or
+accounts.verify_email_code("ana@example.com", "123456", password, ip).await?;
 ```
 
 `my_mailer` implements `Mailer`, which receives the address, the link's token and the code, and sends
@@ -183,7 +183,9 @@ that only prints them. Replace it before going to production.
 - The link works for 24 hours and the code for 10 minutes. Both work once. Only the last
   code works, and five wrong ones cancel it. Links are not affected by either.
 - An address gets at most one message a minute and five a day.
-- Link to a page with a confirm button that posts the token. Mail scanners open links by themselves.
+- Link to a page that asks for the password and posts it with the token. Without the password,
+  someone could register with the email of another person, wait for them to confirm it, and share
+  the account with them. A wrong password does not use up the link.
 - With `verified_email_required` in `AccountsConfig`, users cannot log in before verifying. It is off
   by default, but on in generated projects (`VERIFIED_EMAIL_REQUIRED`).
 

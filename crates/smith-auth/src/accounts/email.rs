@@ -98,27 +98,44 @@ impl Accounts {
         Ok(())
     }
 
-    /// Verifies an email with the token from the link. It works once.
-    pub async fn verify_email(&self, token: &str) -> Result<(), AuthError> {
+    /// Verifies an email with the token from the link and the user's password. It
+    /// works once.
+    ///
+    /// The password proves that whoever opens the link is also who registered.
+    /// Otherwise someone could register with the email of another person, wait for
+    /// them to confirm it, and share the account with them.
+    ///
+    /// # Errors
+    /// [`AuthError::Invalid`] if the token is wrong or expired,
+    /// [`AuthError::Forbidden`] if the password is wrong, which does not use up the
+    /// link, and [`AuthError::TooManyAttempts`] after repeated wrong passwords.
+    pub async fn verify_email(
+        &self,
+        token: &str,
+        password: &str,
+        ip: Option<IpAddr>,
+    ) -> Result<(), AuthError> {
         let verifications = &self.email_sender()?.verifications;
         let verification = verifications
             .find_by_token(&AuthService::hash(token))
             .await?
             .filter(|v| v.purpose == Purpose::VerifyEmail && v.expires_at > SystemTime::now())
             .ok_or(REJECTED)?;
-        self.finish_verification(verification).await
+        self.finish_verification(verification, password, ip).await
     }
 
-    /// Verifies an email with the last six-digit code. It works once, and stops
-    /// working after 5 wrong attempts.
+    /// Like [`verify_email`](Self::verify_email), with the last six-digit code. It
+    /// works once, and stops working after 5 attempts.
     ///
     /// # Errors
-    /// [`AuthError::Invalid`] if it is wrong for any reason, and
+    /// [`AuthError::Invalid`] if the code is wrong for any reason,
+    /// [`AuthError::Forbidden`] if only the password is, and
     /// [`AuthError::TooManyAttempts`] after many requests from the same address.
     pub async fn verify_email_code(
         &self,
         email: &str,
         code: &str,
+        password: &str,
         ip: Option<IpAddr>,
     ) -> Result<(), AuthError> {
         let verifications = &self.email_sender()?.verifications;
@@ -138,7 +155,7 @@ impl Accounts {
         let matches = password::verify_async(code.trim(), code_hash).await?;
 
         let verification = last.filter(|_| matches).ok_or(REJECTED)?;
-        self.finish_verification(verification).await
+        self.finish_verification(verification, password, ip).await
     }
 
     pub(super) fn verify_in_background(&self, user: UserRecord) {
@@ -217,8 +234,23 @@ impl Accounts {
         Ok(sender.mailer.send(email).await?)
     }
 
-    async fn finish_verification(&self, verification: Verification) -> Result<(), AuthError> {
+    async fn finish_verification(
+        &self,
+        verification: Verification,
+        password: &str,
+        ip: Option<IpAddr>,
+    ) -> Result<(), AuthError> {
         let verifications = &self.email_sender()?.verifications;
+        let user = self.inner.users.find_by_id(&verification.user_id).await?;
+        let user = user.ok_or(REJECTED)?;
+        // Counted per message, so failed logins by strangers have no effect here.
+        let limiter = &self.inner.limiter;
+        limiter.attempt(&verification.token_hash, ip)?;
+        if !password::verify_async(password, user.password_hash.as_deref()).await? {
+            return Err(AuthError::Forbidden("wrong password".into()));
+        }
+        limiter.succeeded(&verification.token_hash, ip);
+
         if !verifications.take(&verification.token_hash).await? {
             return Err(REJECTED);
         }
@@ -338,8 +370,8 @@ mod tests {
     use crate::accounts::mailer::MailError;
     use crate::accounts::test_utils::{PASSWORD, registration};
     use crate::{
-        AccountsConfig, MemorySessions, MemoryUsers, MemoryVerifications, Registration,
-        RequestLimits,
+        AccountsConfig, LoginLimits, MemorySessions, MemoryUsers, MemoryVerifications,
+        Registration, RequestLimits,
     };
 
     const EMAIL: &str = "ana@example.com";
@@ -420,12 +452,17 @@ mod tests {
         let (accounts, inbox, _) = setup().await;
         assert!(accounts.login("ana", PASSWORD, None).await.is_err());
         let (token, code) = inbox.secrets(1).await;
-        assert!(accounts.verify_email("wrong").await.is_err());
-        accounts.verify_email(&token).await.unwrap();
-        assert!(accounts.verify_email(&token).await.is_err());
         assert!(
             accounts
-                .verify_email_code(EMAIL, &code, None)
+                .verify_email("wrong", PASSWORD, None)
+                .await
+                .is_err()
+        );
+        accounts.verify_email(&token, PASSWORD, None).await.unwrap();
+        assert!(accounts.verify_email(&token, PASSWORD, None).await.is_err());
+        assert!(
+            accounts
+                .verify_email_code(EMAIL, &code, PASSWORD, None)
                 .await
                 .is_err()
         );
@@ -442,7 +479,11 @@ mod tests {
         let (accounts, inbox, _) = setup().await;
         let (token, code) = inbox.secrets(1).await;
         assert_eq!(code.len(), 6);
-        let verify = async |email, code| accounts.verify_email_code(email, code, None).await;
+        let verify = async |email, code| {
+            accounts
+                .verify_email_code(email, code, PASSWORD, None)
+                .await
+        };
         assert!(verify("eva@example.com", &code).await.is_err());
         for _ in 0..MAX_CODE_ATTEMPTS {
             assert!(verify(EMAIL, "wrong").await.is_err());
@@ -451,7 +492,55 @@ mod tests {
 
         edit(&accounts, |v| v.code_attempts = 0).await;
         verify(" ANA@example.com", &code).await.unwrap();
-        assert!(accounts.verify_email(&token).await.is_err());
+        assert!(accounts.verify_email(&token, PASSWORD, None).await.is_err());
+    }
+
+    /// Someone who registers with the email of another person must not get it
+    /// verified by them: they would share the account.
+    #[actix_web::test]
+    async fn only_who_registered_can_verify() {
+        let (accounts, inbox, _) = setup().await;
+        let (token, code) = inbox.secrets(1).await;
+        let wrong = "not the password";
+        for result in [
+            accounts.verify_email(&token, wrong, None).await,
+            accounts.verify_email_code(EMAIL, &code, wrong, None).await,
+        ] {
+            assert!(matches!(result, Err(AuthError::Forbidden(_))));
+        }
+        let user = accounts.find_user("ana").await.unwrap().unwrap();
+        assert!(user.email_verified_at.is_none());
+
+        // A typing mistake does not use up the link.
+        accounts.verify_email(&token, PASSWORD, None).await.unwrap();
+    }
+
+    #[actix_web::test]
+    async fn limits_passwords_tried_with_a_link() {
+        let config = AccountsConfig {
+            login_limits: LoginLimits {
+                per_account: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let inbox = Inbox::default();
+        let accounts =
+            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config)
+                .with_email(MemoryVerifications::default(), inbox.clone());
+        let ana = registration("ana", PASSWORD);
+        accounts.register(ana, None).await.unwrap();
+        let (token, _) = inbox.secrets(1).await;
+        // Strangers who fail to log in do not affect the link.
+        assert!(accounts.login(EMAIL, "wrong", None).await.is_err());
+        assert!(matches!(
+            accounts.verify_email(&token, "wrong", None).await,
+            Err(AuthError::Forbidden(_))
+        ));
+        assert!(matches!(
+            accounts.verify_email(&token, PASSWORD, None).await,
+            Err(AuthError::TooManyAttempts { .. })
+        ));
     }
 
     #[actix_web::test]
@@ -461,12 +550,12 @@ mod tests {
         edit(&accounts, |v| v.sent_at -= CODE_TTL).await;
         assert!(
             accounts
-                .verify_email_code(EMAIL, &code, None)
+                .verify_email_code(EMAIL, &code, PASSWORD, None)
                 .await
                 .is_err()
         );
         edit(&accounts, |v| v.expires_at -= LINK_TTL).await;
-        assert!(accounts.verify_email(&token).await.is_err());
+        assert!(accounts.verify_email(&token, PASSWORD, None).await.is_err());
     }
 
     #[actix_web::test]
@@ -477,12 +566,14 @@ mod tests {
         accounts.resend_verification(EMAIL, None).await.unwrap();
         let (_, new_code) = inbox.secrets(2).await;
         if old_code != new_code {
-            let old = accounts.verify_email_code(EMAIL, &old_code, None).await;
+            let old = accounts
+                .verify_email_code(EMAIL, &old_code, PASSWORD, None)
+                .await;
             assert!(old.is_err());
         }
         edit(&accounts, |v| v.code_attempts = MAX_CODE_ATTEMPTS).await;
 
-        accounts.verify_email(&token).await.unwrap();
+        accounts.verify_email(&token, PASSWORD, None).await.unwrap();
         assert!(sent(&accounts).await.is_empty(), "the rest is cleaned up");
     }
 
@@ -546,7 +637,9 @@ mod tests {
         let mut answers = vec![];
         for email in [EMAIL, "bob@example.com", "nobody@example.com"] {
             let login = accounts.login(email, "another password", None).await;
-            let code = accounts.verify_email_code(email, "wrong", None).await;
+            let code = accounts
+                .verify_email_code(email, "wrong", PASSWORD, None)
+                .await;
             accounts.resend_verification(email, None).await.unwrap();
             let (Err(login), Err(code)) = (login, code) else {
                 panic!("{email} was accepted");
@@ -602,7 +695,9 @@ mod tests {
             .await
             .unwrap();
         accounts.resend_verification(EMAIL, ip).await.unwrap();
-        let code = accounts.verify_email_code(EMAIL, "wrong", ip).await;
+        let code = accounts
+            .verify_email_code(EMAIL, "wrong", PASSWORD, ip)
+            .await;
         assert!(matches!(code, Err(AuthError::Invalid(_))));
         assert!(matches!(
             accounts.resend_verification(EMAIL, ip).await,
@@ -620,7 +715,7 @@ mod tests {
         };
         accounts.inner.users.update(&user.id, change).await.unwrap();
         let (token, _) = inbox.secrets(1).await;
-        assert!(accounts.verify_email(&token).await.is_err());
+        assert!(accounts.verify_email(&token, PASSWORD, None).await.is_err());
         let user = accounts.find_user("ana").await.unwrap().unwrap();
         assert!(user.email_verified_at.is_none());
     }

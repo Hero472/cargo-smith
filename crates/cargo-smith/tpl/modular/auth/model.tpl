@@ -36,10 +36,11 @@ pub struct ResendRequest {
     pub email: String,
 }
 
-/// Either the token from the link, or the email and the code.
+/// Either the token from the link, or the email and the code. The password proves
+/// that whoever received the email is also who registered.
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub enum VerifyEmailRequest {
-    Link { token: String },
-    Code { email: String, code: String },
+    Link { token: String, password: String },
+    Code { email: String, code: String, password: String },
 }
