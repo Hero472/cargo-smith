@@ -12,7 +12,7 @@ use crate::{AuthError, Registration, Role};
 /// For startup code, scheduled jobs, or users who delete their own account. When
 /// someone asks for an action on *another* user, use [`Accounts::acting_as`].
 #[derive(Clone, Copy)]
-pub struct AsSystem<'a>(&'a Accounts);
+pub struct AsSystem<'a>(pub(crate) &'a Accounts);
 
 impl Accounts {
     /// For actions that the app does by itself, **without any check** of who asks:
@@ -99,6 +99,9 @@ impl AsSystem<'_> {
         }
         if let Some(providers) = &accounts.providers {
             providers.store.disconnect_all(user_id).await?;
+        }
+        if let Some(two_factor) = &accounts.two_factor {
+            two_factor.store.delete(user_id).await?;
         }
         if let Some(email) = &accounts.email {
             email.verifications.delete_for_user(user_id).await?;

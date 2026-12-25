@@ -150,7 +150,8 @@ let registration = Registration {
     password: "correct horse".into(),
 };
 accounts.register(registration, client_ip(&req, false)).await?; // always `Role::USER`
-let user = accounts.login("ana", "correct horse", client_ip(&req, false)).await?;
+let login = accounts.login("ana", "correct horse", client_ip(&req, false)).await?;
+let user = login.into_user()?; // or see "Two-factor login" below
 accounts.change_password(&user.id, "correct horse", "battery staple").await?;
 accounts.logout_everywhere(&user.id).await?;
 
@@ -292,7 +293,8 @@ let start = accounts.start_provider_login(provider, client_ip(&req, false)).awai
 
 // GET /auth/{provider}/callback, with `answer: web::Query<ProviderAnswer>`
 let login = accounts.finish_provider_login(provider, &answer, &req).await?;
-// then `issue_tokens` or `start_session` with `login.user`, as after `login`
+// then `issue_tokens` or `start_session` with `login.login.into_user()?`, as after `login`.
+// With two-factor login, match on `login.login` instead.
 ```
 
 `crates/smith-auth/examples/social_login.rs` is a complete app.
@@ -327,6 +329,60 @@ accounts.disconnect_provider(ProviderKind::Google, &user, password).await?;
 - The only way to log in cannot be removed. Users can set a password first, with a password reset.
 
 For another provider, implement `Provider`. The documentation of `OAuthClient` has GitLab as an example.
+
+## Two-factor login
+
+A stolen password is not enough for users who protect their account with an app such as Google
+Authenticator, Authy or 1Password. Set it up once:
+
+```rust
+// `key` has at least 32 bytes, from `generate_secret`. Keep it with your other secrets.
+let accounts = accounts.with_two_factor(MemoryTwoFactor::default(), "My App", &key)?;
+```
+
+`MemoryTwoFactor` forgets everything on restart, which **turns it off for everyone**. There is no version
+for a database yet, so implement `TwoFactorStore` before using this in production.
+
+Users turn it on themselves:
+
+```rust
+// 1. Show this address as a QR code. Draw it yourself: it is secret.
+let url = accounts.start_two_factor(&user, password).await?;
+// 2. It is on once they type the first code. Show the 10 recovery codes, only now.
+let recovery_codes = accounts.confirm_two_factor(&user, &code).await?;
+```
+
+From then on, their login has a second step:
+
+```rust
+match accounts.login(&name, &password, ip).await? {
+    Login::Done(user) => { /* `issue_tokens` or `start_session` */ }
+    Login::CodeNeeded(token) => { /* send the token, and ask for the code */ }
+}
+// Another route, with the token and what the user typed
+let user = accounts.finish_login(&token, &code, ip).await?; // then as for `Done`
+```
+
+- `finish_login` answers 403 for a wrong code, to try again with the same token, and 401 if they have to
+  log in again. The token works for 5 minutes, once, and for nothing else.
+- Each code works once. After 5 wrong ones, the user has to wait until 15 minutes have passed since the
+  first. Only someone who knows the password can use them up. They are counted in memory, per server
+  process.
+- Logins with a [provider](#google-github-and-discord) need the code too.
+- **Lost phone:** a recovery code works instead, once each.
+- **Forgotten password:** a reset does not skip the code, or access to the email would be enough.
+- **Lost everything:** an admin turns it off with `accounts.acting_as(&admin).disable_two_factor(&id)`,
+  after making sure who is asking. It ends all logins of the user. It needs the permission
+  `DISABLE_TWO_FACTOR`, and nobody can do it for themselves.
+- `disable_two_factor(&user, password, &code)` turns it off, with both the password and a code.
+  `has_two_factor` tells whether it is on.
+- The user gets the message `TwoFactorEnabled` or `TwoFactorDisabled`, in case it was someone else.
+- What the codes are made from is stored encrypted. If the key changes, only recovery codes work.
+
+`login(...).await?.into_user()?` is for apps without it, as in generated projects. It answers 403 if a
+code is needed, so nobody gets in without one.
+
+To try it with your own phone, run `cargo run -p smith-auth --example two_factor`.
 
 ## Sessions
 
@@ -490,7 +546,8 @@ editor.block(&other_id, None, Some("spam")).await?;
 editor.change_role(&other_id, accounts.find_role(&body.role)?).await?;
 ```
 
-1. They need the permission: `BLOCK_USERS`, `DELETE_USERS`, `CREATE_USERS` or `CHANGE_ROLES`.
+1. They need the permission: `BLOCK_USERS`, `DELETE_USERS`, `CREATE_USERS`, `CHANGE_ROLES` or
+   `DISABLE_TWO_FACTOR`.
 2. They need power over the other user. Your own roles have it over `USER` only, so an editor cannot
    block a developer or another editor.
 3. Nobody can give a role with permissions that they lack.

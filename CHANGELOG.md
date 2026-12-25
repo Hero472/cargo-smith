@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   feature `oauth` of `smith-auth`. Users can connect and disconnect providers, and are told by email.
   An account with the same email is never joined automatically. Only `MemoryIdentities` stores the
   connections so far; for a database, implement `IdentityStore`.
+- Two-factor login with codes from an app and recovery codes, with `with_two_factor`. `login` returns
+  `Login::CodeNeeded` for users who turned it on, and `finish_login` takes the code. Logins with a
+  provider need it too. Admins can turn it off for users who lost their phone. Only `MemoryTwoFactor`
+  stores it so far; for a database, implement `TwoFactorStore`.
 - `Teams`: users have a role in each team that only counts there, with roles you define and a leader.
   Administrators manage teams but do not see their data, unless `admins_enter_teams` is set. Set them
   up with `with_teams` and a `TeamStore`, such as `MongoTeams` or `MemoryTeams`.

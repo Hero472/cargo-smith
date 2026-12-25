@@ -50,7 +50,9 @@ async fn callback(
     let login = accounts
         .finish_provider_login(provider, &answer, &req)
         .await?;
-    let session = accounts.start_session(&login.user, sessions.ttl).await?;
+    // This example has no two-factor login. See the example `two_factor`.
+    let user = login.login.into_user()?;
+    let session = accounts.start_session(&user, sessions.ttl).await?;
     // Always to a page of your own, and never to an address from the request.
     Ok(HttpResponse::Found()
         .insert_header(("Location", "/me"))

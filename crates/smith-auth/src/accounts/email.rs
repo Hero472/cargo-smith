@@ -300,6 +300,7 @@ mod tests {
                 .is_err()
         );
         let user = accounts.login("ana", PASSWORD, None).await.unwrap();
+        let user = user.into_user().unwrap();
         assert!(user.email_verified_at.is_some());
 
         // Nothing left to verify.

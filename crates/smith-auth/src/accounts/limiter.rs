@@ -121,6 +121,11 @@ impl Limiter {
         Ok(())
     }
 
+    /// Forgets the attempts of a key.
+    pub fn clear(&self, key: &Key) {
+        lock(&self.counts).remove(key);
+    }
+
     /// Counts a request from an address, if it is known.
     pub fn attempt_ip(&self, ip: Option<IpAddr>, limit: u32) -> Result<(), AuthError> {
         match ip {

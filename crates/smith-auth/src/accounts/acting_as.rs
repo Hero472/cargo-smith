@@ -23,8 +23,8 @@ use crate::{AuthError, CurrentUser, InTeam, Permission, Registration, Role};
 /// All actions return [`AuthError::Forbidden`] if they are not allowed.
 #[derive(Clone, Copy)]
 pub struct ActingAs<'a> {
-    accounts: &'a Accounts,
-    user: &'a CurrentUser,
+    pub(crate) accounts: &'a Accounts,
+    pub(crate) user: &'a CurrentUser,
 }
 
 impl Accounts {
@@ -116,7 +116,7 @@ impl<'a> ActingAs<'a> {
             .await
     }
 
-    async fn role_with(self, permission: Permission) -> Result<String, AuthError> {
+    pub(crate) async fn role_with(self, permission: Permission) -> Result<String, AuthError> {
         self.accounts.current_role_with(self.user, permission).await
     }
 
@@ -131,7 +131,7 @@ impl<'a> ActingAs<'a> {
     }
 
     /// Returns `false` if there is no such user, and an error without power over them.
-    async fn has_power_over(self, role: &str, user_id: &str) -> Result<bool, AuthError> {
+    pub(crate) async fn has_power_over(self, role: &str, user_id: &str) -> Result<bool, AuthError> {
         match self.accounts.inner.users.find_by_id(user_id).await? {
             None => Ok(false),
             Some(user) if self.accounts.roles.has_power_over(role, &user.role) => Ok(true),

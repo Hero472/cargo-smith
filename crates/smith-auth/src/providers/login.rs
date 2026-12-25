@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use super::provider::{ProviderSettings, is_https};
 use super::{LoginRequest, Provider, ProviderKind, ProviderUser};
 use crate::stores::{Identity, LoginAttempt, NewUser, StoreError, UserRecord};
-use crate::{Accounts, AuthError, AuthService, Role, generate_secret};
+use crate::{Accounts, AuthError, AuthService, Login, Role, generate_secret};
 
 /// How long a user can take to log in at the provider.
 const ATTEMPT_TTL: Duration = Duration::from_secs(10 * 60);
@@ -43,7 +43,8 @@ pub struct ProviderAnswer {
 
 /// A user who came back from a provider.
 pub struct ProviderLogin {
-    pub user: UserRecord,
+    /// As from [`Accounts::login`]: users with two-factor login need a code here too.
+    pub login: Login,
     pub outcome: ProviderOutcome,
 }
 
@@ -140,7 +141,7 @@ impl Accounts {
         let provider = kind.as_str();
         if let Some(identity) = settings.store.find(provider, &found.id).await? {
             if let Some(user) = self.find_user_by_id(&identity.user_id).await? {
-                return self.let_in(user);
+                return self.let_in(user).await;
             }
             // The user was deleted at the same moment as it was connected.
             let store = &settings.store;
@@ -157,7 +158,7 @@ impl Accounts {
         let connected = settings.store.connect(identity).await;
         if matches!(connected, Ok(true)) {
             return Ok(ProviderLogin {
-                user,
+                login: Login::Done(user),
                 outcome: ProviderOutcome::Registered,
             });
         }
@@ -169,11 +170,11 @@ impl Accounts {
             Some(identity) => self.find_user_by_id(&identity.user_id).await?,
             None => None,
         };
-        self.let_in(user.ok_or(REJECTED)?)
+        self.let_in(user.ok_or(REJECTED)?).await
     }
 
     /// The same conditions as for a login with a password.
-    fn let_in(&self, user: UserRecord) -> Result<ProviderLogin, AuthError> {
+    async fn let_in(&self, user: UserRecord) -> Result<ProviderLogin, AuthError> {
         if user.is_blocked() {
             return Err(AuthError::Blocked);
         }
@@ -182,7 +183,7 @@ impl Accounts {
             return Err(AuthError::Unauthorized("the email is not verified yet"));
         }
         Ok(ProviderLogin {
-            user,
+            login: self.ask_for_code(user).await?,
             outcome: ProviderOutcome::LoggedIn,
         })
     }
@@ -288,7 +289,7 @@ mod tests {
         let first = Browser::log_in(&accounts, Google, "1:ana@example.com").await;
         let first = first.unwrap();
         assert_eq!(first.outcome, ProviderOutcome::Registered);
-        let user = first.user;
+        let user = first.login.into_user().unwrap();
         assert_eq!(user.email.as_deref(), Some("ana@example.com"));
         assert!(user.email_verified_at.is_some() && user.password_hash.is_none());
         assert_eq!((user.username, &*user.role), (None, "user"));
@@ -297,11 +298,11 @@ mod tests {
         for profile in ["1:ana@example.com", "1:new@example.com", "1:"] {
             let again = Browser::log_in(&accounts, Google, profile).await.unwrap();
             assert_eq!(again.outcome, ProviderOutcome::LoggedIn);
-            assert_eq!(again.user.id, user.id);
+            assert_eq!(again.login.into_user().unwrap().id, user.id);
         }
         // The same ID at another provider is someone else.
         let other = Browser::log_in(&accounts, GitHub, "1:bob@example.com").await;
-        assert_ne!(other.unwrap().user.id, user.id);
+        assert_ne!(other.unwrap().login.into_user().unwrap().id, user.id);
         // Nobody can log in with a password that does not exist.
         assert!(accounts.login("ana@example.com", "", None).await.is_err());
 
@@ -343,7 +344,7 @@ mod tests {
             ..Default::default()
         });
         let login = Browser::log_in(&accounts, Google, "1:").await.unwrap();
-        assert!(login.user.email.is_none());
+        assert!(login.login.into_user().unwrap().email.is_none());
     }
 
     #[actix_web::test]
@@ -420,7 +421,7 @@ mod tests {
         let logins = (0..10).map(|_| Browser::log_in(&accounts, Google, "1:"));
         let mut ids = Vec::new();
         for login in futures_util::future::join_all(logins).await {
-            ids.push(login.unwrap().user.id);
+            ids.push(login.unwrap().login.into_user().unwrap().id);
         }
         ids.dedup();
         assert_eq!(ids.len(), 1);

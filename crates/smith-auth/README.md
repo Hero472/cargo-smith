@@ -53,7 +53,7 @@ async fn example(auth: AuthService) -> Result<(), smith_auth::AuthError> {
         password: "correct horse".into(),
     };
     accounts.register(registration, None).await?;
-    let user = accounts.login("ana", "correct horse", None).await?;
+    let user = accounts.login("ana", "correct horse", None).await?.into_user()?;
 
     // Either tokens, checked by `JwtMiddleware`...
     let tokens = accounts.issue_tokens(&auth, &user).await?;
@@ -91,6 +91,9 @@ async fn example(auth: AuthService) -> Result<(), smith_auth::AuthError> {
 - **Google, GitHub and Discord**, or your own provider, with the feature `oauth` and `with_providers`.
   Users recognized by their ID, never joined with an account because of an equal email. For a database,
   implement `IdentityStore`.
+- **Two-factor login** with codes from an app such as Google Authenticator, and recovery codes, after
+  `with_two_factor`. Users turn it on themselves. `login` then returns `Login::CodeNeeded` for them,
+  and `finish_login` takes the code. For a database, implement `TwoFactorStore`.
 - **Encryption:** `encrypt` and `decrypt` (AES-256-GCM), after `with_encryption_key`.
 
 Logging out stops a refresh token at once, but an access token works until it expires.
