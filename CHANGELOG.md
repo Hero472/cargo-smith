@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Accounts::acting_as`: lets users block, delete, create or promote others within the limits of their
   own role. The last super admin cannot be removed. `Accounts::as_system` does the same without
   checks, for the app itself.
+- `iss` and `aud` in tokens, with `AuthService::with_issuer` and `with_audience`, or `JWT_ISSUER` and
+  `JWT_AUDIENCE`. A token for one app then does not work in another with the same secret.
 - `Accounts::require_now` checks a permission in the database instead of the token, for sensitive
   actions.
 - `TokenData`: your own data in tokens, such as the company of a user. It is loaded at login and at
@@ -54,21 +56,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   | `define_custom_roles! { AppRoles { Editor => EditorRole } }` | `const EDITOR: Role = Role::new("editor").can(&[EDIT_POSTS]);` |
   | `guard: RequireAuth` | `user: CurrentUser` |
   | `guard: RequireAdmin`, `AuthGuard<EditorRole>`, `AnyOf` | `user.require(EDIT_POSTS)?` in the handler |
-  | `token_pair(id, name, &DefaultRoles::Admin)` | `token_pair(id, name, Role::ADMIN)` |
+  | `token_pair(id, name, &DefaultRoles::Admin)` | `stateless_token_pair(id, name, Role::ADMIN)` |
 
 - Admins have every permission. `RequireUser` used to reject them.
+- `AuthService::token_pair` is now `stateless_token_pair`, and `refresh` is `refresh_stateless`. Their
+  tokens cannot be revoked, so for users with an account use `Accounts::issue_tokens`.
 - Generated projects have a `src/server/` folder with `server.rs`, `cors.rs` and `config.rs`.
 - `smith-auth` is organized into `accounts`, `auth`, `stores` and `common`. Items are still exported
   from the crate root.
 - Custom middleware must store a `CurrentUser` in the request extensions instead of `Claims`.
-- `Claims` has two new optional fields, `sid` and `jti`.
+- `Claims` has new optional fields: `iss`, `aud`, `sid` and `jti`.
 
 ### Removed
 
 - `AuthGuard` and its aliases, `AnyOf`, `define_custom_roles!`, `create_auth_aliases!`, `RoleType`,
   `DefaultRoles` and `GuardClaims`, replaced as described above.
 - The `guest` role and `guest_token_pair`. For visitors without an account, define a role of your own
-  and use `token_pair`.
+  and use `stateless_token_pair`.
 - The development login (`DEV_USERNAME` and `DEV_PASSWORD`) in generated projects.
 
 ## [0.5.0] - Unreleased

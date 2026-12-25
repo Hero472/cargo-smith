@@ -25,6 +25,14 @@ pub struct Claims<T = serde_json::Value> {
     pub exp: usize,
     /// Whether this is an access or a refresh token
     pub token_type: TokenType,
+    /// Issuer: who created the token. See
+    /// [`AuthService::with_issuer`](crate::AuthService::with_issuer)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iss: Option<String>,
+    /// Audience: which app it is for. See
+    /// [`AuthService::with_audience`](crate::AuthService::with_audience)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aud: Option<String>,
     /// The login these tokens belong to, if they were issued by
     /// [`Accounts`](crate::Accounts)
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,6 +53,8 @@ impl<T> Claims<T> {
             iat: usize::try_from(now.timestamp()).unwrap_or(0),
             exp: usize::try_from((now + ttl).timestamp()).unwrap_or(0),
             token_type,
+            iss: None,
+            aud: None,
             sid: None,
             jti: None,
             data,

@@ -275,7 +275,7 @@ A frontend on another origin has to send credentials, for example
 ## Tokens
 
 `AuthService` signs and verifies tokens. `AuthService::from_env()` reads `JWT_SECRET`, and
-optionally `ENCRYPTION_KEY` for `encrypt` and `decrypt`. It fails if the secret is missing or
+optionally `JWT_ISSUER`, `JWT_AUDIENCE`, and `ENCRYPTION_KEY` for `encrypt` and `decrypt`. It fails if the secret is missing or
 shorter than 32 bytes.
 
 ```rust
@@ -288,7 +288,7 @@ used again, it may have been stolen, and that login ends. Clients must store the
 If the reply got lost, they can retry with the previous one for 30 seconds. Logging out stops refreshing, while an access token
 already issued works until it expires.
 
-Without a user store, `auth.token_pair(...)` and `auth.refresh(...)` issue stateless tokens. Those cannot be revoked.
+Without a user store, `auth.stateless_token_pair(...)` and `auth.refresh_stateless(...)` issue stateless tokens. Those cannot be revoked.
 
 `JwtMiddleware` answers 401 unless the request has a valid access token in
 `Authorization: Bearer <token>`. WebSocket upgrades may use `?token=` instead. Wrap the scope to
@@ -306,11 +306,17 @@ web::scope("/api").wrap(JwtMiddleware::new(auth.clone()))
   "iat": 1700000000,
   "exp": 1700000900,
   "token_type": "access",
+  "iss": "my_api",
+  "aud": "my_api",
   "data": { "username": "ana", "role": "editor", "permissions": ["edit_posts"] }
 }
 ```
 
 `generate_token` signs an access token with any other `data`.
+
+`iss` is who created the token, and `aud` which app it is for. Set them with `JWT_ISSUER` and
+`JWT_AUDIENCE`, or `with_issuer` and `with_audience`. Tokens with other values, or without them, are
+rejected. Generated projects use the name of the project. Changing them logs everyone out.
 
 ### Your own data in tokens
 
@@ -351,7 +357,7 @@ async fn invoices(user: CurrentUser) -> Result<impl Responder, AppError> {
 - If it does not fit your type, for example after adding a field, `read_data` answers 401 and the
   client gets a current token by refreshing.
 - With cookie sessions, `load` runs on every request, so the data is always current.
-- Stateless tokens from `token_pair` do not have it.
+- Stateless tokens from `stateless_token_pair` do not have it.
 
 ### Roles and permissions
 

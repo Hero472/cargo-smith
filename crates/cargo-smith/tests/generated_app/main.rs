@@ -14,7 +14,7 @@ mod projects;
 mod server;
 mod session;
 
-use projects::{admin_password, build_apps};
+use projects::{build_apps, setting};
 use server::Server;
 
 fn mongodb_url() -> String {
@@ -32,11 +32,11 @@ fn generated_apps_work() {
     };
     std::thread::scope(|scope| {
         scope.spawn(|| plain::check(&start("plain")));
-        scope.spawn(|| jwt::check(&start("jwt-app"), &admin_password(&dir.join("jwt-app"))));
+        scope.spawn(|| jwt::check(&start("jwt-app"), &dir.join("jwt-app")));
         scope.spawn(|| {
             session::check(
                 &start("session-app"),
-                &admin_password(&dir.join("session-app")),
+                &setting(&dir.join("session-app"), "ADMIN_PASSWORD"),
             )
         });
     });
