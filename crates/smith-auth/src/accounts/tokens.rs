@@ -117,8 +117,8 @@ mod tests {
         assert!(refresh(&other_device.refresh_token).await.is_ok());
 
         // These tokens must not get around the check through the stateless API.
-        assert!(auth.refresh(&other_device.refresh_token).is_err());
-        let stateless = auth.token_pair(&user.id, "ana", Role::USER);
+        assert!(auth.refresh_stateless(&other_device.refresh_token).is_err());
+        let stateless = auth.stateless_token_pair(&user.id, "ana", Role::USER);
         assert!(refresh(&stateless.unwrap().refresh_token).await.is_err());
     }
 

@@ -1,14 +1,18 @@
+use std::path::Path;
+
+use cargo_smith::{AuthService, Role};
 use serde_json::{Value, json};
 
 use crate::accounts::{self, login_body};
+use crate::projects::setting;
 use crate::server::Server;
 
 fn bearer(token: &Value) -> String {
     format!("Authorization: Bearer {}\r\n", token.as_str().unwrap())
 }
 
-pub fn check(app: &Server, admin_password: &str) {
-    accounts::check(app, admin_password);
+pub fn check(app: &Server, project: &Path) {
+    accounts::check(app, &setting(project, "ADMIN_PASSWORD"));
     let login = |password: &str| {
         let (status, body) = app.call("POST", "/auth/login", "", login_body("ana", password));
         assert_eq!(status, 200, "{body}");
@@ -36,6 +40,18 @@ pub fn check(app: &Server, admin_password: &str) {
             .0,
         401
     );
+
+    // Another app with the same secret does not accept the token, nor the other way.
+    let other = AuthService::new(setting(project, "JWT_SECRET")).unwrap();
+    let token = access.trim().rsplit(' ').next().unwrap();
+    assert!(other.verify_access_token(token).is_err());
+    let foreign = other
+        .stateless_token_pair("1", "admin", Role::ADMIN)
+        .unwrap();
+    let foreign = bearer(&json!(foreign.access_token));
+    assert_eq!(app.call("GET", "/users", &foreign, Value::Null).0, 401);
+    let same = other.with_issuer("jwt_app").with_audience("jwt_app");
+    assert!(same.verify_access_token(token).is_ok());
 
     // The previous refresh token may be retried, an older one ends the login.
     let (status, second) = renew(&refresh);

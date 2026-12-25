@@ -4,10 +4,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub fn admin_password(project: &Path) -> String {
+/// Reads a value from the `.env` of a project.
+pub fn setting(project: &Path, key: &str) -> String {
     let env = fs::read_to_string(project.join(".env")).unwrap();
     env.lines()
-        .find_map(|l| l.strip_prefix("ADMIN_PASSWORD="))
+        .filter_map(|line| line.split_once('='))
+        .find_map(|(name, value)| (name == key).then_some(value))
         .unwrap()
         .to_string()
 }

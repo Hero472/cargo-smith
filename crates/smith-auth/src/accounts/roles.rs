@@ -32,7 +32,7 @@ impl Accounts {
     /// payments.
     ///
     /// It also stops users who were blocked or logged out in the meantime. Tokens
-    /// without a login, from [`AuthService::token_pair`](crate::AuthService::token_pair),
+    /// without a login, from [`AuthService::stateless_token_pair`](crate::AuthService::stateless_token_pair),
     /// have none to check.
     ///
     /// ```

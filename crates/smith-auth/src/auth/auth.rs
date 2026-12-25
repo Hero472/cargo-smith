@@ -38,6 +38,8 @@ pub fn generate_secret() -> String {
 #[derive(Clone)]
 pub struct AuthService {
     keys: Arc<Keys>,
+    issuer: Option<String>,
+    audience: Option<String>,
     encryptor: Option<Encryptor>,
 }
 
@@ -78,23 +80,46 @@ impl AuthService {
                 encoding: EncodingKey::from_secret(secret),
                 decoding: DecodingKey::from_secret(secret),
             }),
+            issuer: None,
+            audience: None,
             encryptor: None,
         })
     }
 
-    /// Creates a service from the `JWT_SECRET` and optional `ENCRYPTION_KEY`
-    /// environment variables.
+    /// Creates a service from the `JWT_SECRET` environment variable, and the optional
+    /// `JWT_ISSUER`, `JWT_AUDIENCE` and `ENCRYPTION_KEY`.
     ///
     /// # Errors
     /// Fails if `JWT_SECRET` is missing, empty or too short. There is
     /// deliberately no default secret.
     pub fn from_env() -> Result<Self, AuthError> {
         let var = |key| std::env::var(key).ok().filter(|v| !v.is_empty());
-        let service = Self::new(var("JWT_SECRET").ok_or(AuthError::MissingSecret)?)?;
+        let mut service = Self::new(var("JWT_SECRET").ok_or(AuthError::MissingSecret)?)?;
+        service.issuer = var("JWT_ISSUER");
+        service.audience = var("JWT_AUDIENCE");
         Ok(match var("ENCRYPTION_KEY") {
             Some(key) => service.with_encryption_key(&key),
             None => service,
         })
+    }
+
+    /// Sets who creates the tokens, such as `"https://api.example.com"`. It is the `iss`
+    /// claim, and tokens with another one, or none, are rejected.
+    ///
+    /// Setting or changing it makes all earlier tokens invalid, so users have to log in
+    /// again.
+    pub fn with_issuer(mut self, issuer: impl Into<String>) -> Self {
+        self.issuer = Some(issuer.into());
+        self
+    }
+
+    /// Sets which app the tokens are for, such as `"shop"`. It is the `aud` claim, and
+    /// works like [`with_issuer`](Self::with_issuer).
+    ///
+    /// With it, a token for one app does not work in another that has the same secret.
+    pub fn with_audience(mut self, audience: impl Into<String>) -> Self {
+        self.audience = Some(audience.into());
+        self
     }
 
     /// Enables [`encrypt`](Self::encrypt) and [`decrypt`](Self::decrypt), using
@@ -137,7 +162,7 @@ impl AuthService {
         data: T,
         ttl: Duration,
     ) -> Result<String, AuthError> {
-        self.sign(&Claims::with_expiration(
+        self.sign(Claims::with_expiration(
             sub.into(),
             TokenType::Access,
             data,
@@ -149,7 +174,12 @@ impl AuthService {
     ///
     /// These cannot be revoked. For registered users, prefer
     /// [`Accounts::issue_tokens`](crate::Accounts::issue_tokens).
-    pub fn token_pair(&self, id: &str, username: &str, role: Role) -> Result<TokenPair, AuthError> {
+    pub fn stateless_token_pair(
+        &self,
+        id: &str,
+        username: &str,
+        role: Role,
+    ) -> Result<TokenPair, AuthError> {
         let data = user_data(
             Some(username),
             Some(role.as_str()),
@@ -163,8 +193,8 @@ impl AuthService {
     ///
     /// The role and permissions are copied from the old token. To pick up changes or
     /// blocked users, call [`verify_refresh_token`](Self::verify_refresh_token),
-    /// look the user up, and issue a pair with [`token_pair`](Self::token_pair).
-    pub fn refresh(&self, refresh_token: &str) -> Result<TokenPair, AuthError> {
+    /// look the user up, and issue a pair with [`stateless_token_pair`](Self::stateless_token_pair).
+    pub fn refresh_stateless(&self, refresh_token: &str) -> Result<TokenPair, AuthError> {
         let claims = self.verify_refresh_token(refresh_token)?;
         // Accounts must check that these are unused and not revoked.
         if claims.sid.is_some() {
@@ -248,7 +278,7 @@ impl AuthService {
             let mut claims = Claims::with_expiration(sub.to_string(), token_type, data, ttl);
             claims.sid = session.map(|s| s.id.clone());
             claims.jti = jti;
-            self.sign(&claims)
+            self.sign(claims)
         };
         let refresh_id = session.and_then(|s| s.refresh_id.clone());
         Ok(TokenPair {
@@ -257,12 +287,16 @@ impl AuthService {
         })
     }
 
-    fn sign<T: Serialize>(&self, claims: &Claims<T>) -> Result<String, AuthError> {
-        encode(&Header::default(), claims, &self.keys.encoding).map_err(AuthError::Signing)
+    fn sign<T: Serialize>(&self, mut claims: Claims<T>) -> Result<String, AuthError> {
+        claims.iss.clone_from(&self.issuer);
+        claims.aud.clone_from(&self.audience);
+        encode(&Header::default(), &claims, &self.keys.encoding).map_err(AuthError::Signing)
     }
 
     fn verify(&self, token: &str, expected: TokenType) -> Result<Claims, AuthError> {
-        let validation = Validation::new(Algorithm::HS256);
+        let mut validation = Validation::new(Algorithm::HS256);
+        // Compared below instead, which also rejects tokens without one.
+        validation.validate_aud = false;
         let claims = decode::<Claims>(token, &self.keys.decoding, &validation)
             .map_err(|e| {
                 AuthError::Unauthorized(match e.kind() {
@@ -271,6 +305,9 @@ impl AuthService {
                 })
             })?
             .claims;
+        if claims.iss != self.issuer || claims.aud != self.audience {
+            return Err(AuthError::Unauthorized("this token is for another app"));
+        }
         if claims.token_type != expected {
             return Err(AuthError::Unauthorized("wrong token type"));
         }
@@ -307,13 +344,13 @@ mod tests {
     #[test]
     fn token_types_are_not_interchangeable() {
         let auth = service();
-        let pair = auth.token_pair("1", "ana", Role::ADMIN).unwrap();
+        let pair = auth.stateless_token_pair("1", "ana", Role::ADMIN).unwrap();
         let claims = auth.verify_access_token(&pair.access_token).unwrap();
         assert_eq!(claims.sub, "1");
         assert_eq!(claims.data["role"], "admin");
         assert!(auth.verify_refresh_token(&pair.refresh_token).is_ok());
         assert!(auth.verify_access_token(&pair.refresh_token).is_err());
-        assert!(auth.refresh(&pair.access_token).is_err());
+        assert!(auth.refresh_stateless(&pair.access_token).is_err());
     }
 
     #[test]
@@ -333,12 +370,39 @@ mod tests {
     }
 
     #[test]
+    fn tokens_only_work_for_their_app() {
+        // Several apps with the same secret
+        let secret = generate_secret();
+        let app = || AuthService::new(&secret).unwrap();
+        let apps = [
+            app(),
+            app().with_audience("shop"),
+            app().with_audience("blog"),
+            app().with_issuer("api").with_audience("shop"),
+            app().with_issuer("other").with_audience("shop"),
+            app().with_issuer("api"),
+        ];
+        for (i, from) in apps.iter().enumerate() {
+            let pair = from.stateless_token_pair("1", "ana", Role::ADMIN).unwrap();
+            for (j, to) in apps.iter().enumerate() {
+                let accepted = to.verify_access_token(&pair.access_token).is_ok();
+                assert_eq!(accepted, i == j, "from {i} to {j}");
+                assert_eq!(to.refresh_stateless(&pair.refresh_token).is_ok(), i == j);
+            }
+        }
+        let token = apps[3].generate_token("1", json!({}), Duration::hours(1));
+        let claims = apps[3].verify_access_token(&token.unwrap()).unwrap();
+        assert_eq!(claims.iss.as_deref(), Some("api"));
+        assert_eq!(claims.aud.as_deref(), Some("shop"));
+    }
+
+    #[test]
     fn refresh_keeps_role_and_lifetime() {
         const PLAY: Permission = Permission::new("play");
         const PLAYER: Role = Role::new("player").can(&[PLAY]);
         let auth = service();
-        let pair = auth.token_pair("1", "ana", PLAYER).unwrap();
-        let renewed = auth.refresh(&pair.refresh_token).unwrap();
+        let pair = auth.stateless_token_pair("1", "ana", PLAYER).unwrap();
+        let renewed = auth.refresh_stateless(&pair.refresh_token).unwrap();
         let access = auth.verify_access_token(&renewed.access_token).unwrap();
         let user = CurrentUser::from(access);
         assert!(user.has_role(PLAYER) && user.can(PLAY));

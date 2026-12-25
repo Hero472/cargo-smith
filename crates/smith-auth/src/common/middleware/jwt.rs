@@ -82,8 +82,8 @@ mod tests {
     #[actix_web::test]
     async fn checks_token_and_role() {
         let auth = AuthService::new(generate_secret()).unwrap();
-        let admin = auth.token_pair("1", "ana", Role::ADMIN).unwrap();
-        let user = auth.token_pair("2", "bob", Role::USER).unwrap();
+        let admin = auth.stateless_token_pair("1", "ana", Role::ADMIN).unwrap();
+        let user = auth.stateless_token_pair("2", "bob", Role::USER).unwrap();
 
         assert_eq!(
             status(&auth, bearer(&admin.access_token)).await,
@@ -106,7 +106,7 @@ mod tests {
     #[actix_web::test]
     async fn query_token_only_works_for_websockets() {
         let auth = AuthService::new(generate_secret()).unwrap();
-        let pair = auth.token_pair("1", "ana", Role::ADMIN).unwrap();
+        let pair = auth.stateless_token_pair("1", "ana", Role::ADMIN).unwrap();
         let uri = format!("/admin?token={}", pair.access_token);
 
         let plain = test::TestRequest::with_uri(&uri);
