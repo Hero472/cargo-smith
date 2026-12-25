@@ -1,99 +1,69 @@
 # smith-auth
 
-User accounts, JWT or cookie-session login, roles and permissions for
-[Actix Web](https://actix.rs). Works with any database.
+Users and login for [Actix Web](https://actix.rs), with any database.
 
-```rust,no_run
-use actix_web::{App, HttpServer, web};
-use smith_auth::{AuthError, AuthService, CurrentUser, JwtMiddleware, Permission, Role};
+You get registration, login, logout, forgotten passwords, roles, teams, "Log in with Google" and two-factor
+login. It runs inside your app, so there is no extra server and no service to pay for.
+
+```rust
+use smith_auth::{AuthError, CurrentUser, Permission};
 
 const EDIT_POSTS: Permission = Permission::new("edit_posts");
-/// Give it to users, and register it with `Accounts::with_roles`.
-pub const EDITOR: Role = Role::new("editor").can(&[EDIT_POSTS]);
 
-async fn edit_post(user: CurrentUser) -> Result<String, AuthError> {
-    user.require(EDIT_POSTS)?; // or answer 403
+async fn edit_post(user: CurrentUser) -> Result<String, AuthError> { // 401 without a login
+    user.require(EDIT_POSTS)?; // 403 without the permission
     Ok(format!("edited by {}", user.id))
 }
-
-#[actix_web::main]
-async fn main() -> std::io::Result<()> {
-    // Reads JWT_SECRET, which must be at least 32 bytes long.
-    let auth = AuthService::from_env().map_err(std::io::Error::other)?;
-
-    HttpServer::new(move || {
-        App::new().service(
-            web::scope("/posts")
-                .wrap(JwtMiddleware::new(auth.clone()))
-                .route("", web::put().to(edit_post)),
-        )
-    })
-    .bind(("127.0.0.1", 8080))?
-    .run()
-    .await
-}
 ```
 
-## Accounts
+**New here? Start with [getting started](docs/getting-started.md)**, a complete app to copy, and then read
+[how it works](docs/how-it-works.md).
 
-`Accounts` handles registration, login, password changes and logout. Give it a `UserStore` and a
-`SessionStore`: implement those two traits for your database, or take the MongoDB ones from
-[`cargo-smith`](https://crates.io/crates/cargo-smith). This example keeps everything in memory.
+## Guides
 
-```rust,no_run
-use smith_auth::{
-    Accounts, AuthService, MemorySessions, MemoryUsers, Registration, SessionConfig,
-};
+| I want to... | Read |
+|---|---|
+| See a complete app | [Getting started](docs/getting-started.md) |
+| Understand what happens inside | [How it works](docs/how-it-works.md) |
+| Verify emails, reset passwords, change settings | [Users, passwords and emails](docs/accounts.md) |
+| Choose between JWT and cookies, or put my own data in the token | [Tokens and sessions](docs/tokens-and-sessions.md) |
+| Decide who may do what, or block users | [Roles and permissions](docs/roles.md) |
+| Have groups with their own roles | [Teams](docs/teams.md) |
+| Log in with Google, GitHub or Discord | [Providers](docs/providers.md) |
+| Ask for a code from a phone | [Two-factor login](docs/two-factor.md) |
+| Use my own database | [Databases](docs/databases.md) |
+| Go live, and know the limits | [Production](docs/production.md) |
 
-async fn example(auth: AuthService) -> Result<(), smith_auth::AuthError> {
-    let accounts = Accounts::new(MemoryUsers::default(), MemorySessions::default());
-    let registration = Registration {
-        username: Some("ana".into()),
-        email: Some("ana@example.com".into()),
-        password: "correct horse".into(),
-    };
-    accounts.register(registration, None).await?;
-    let user = accounts.login("ana", "correct horse", None).await?.into_user()?;
+Every function is described on [docs.rs](https://docs.rs/smith-auth).
 
-    // Either tokens, checked by `JwtMiddleware`...
-    let tokens = accounts.issue_tokens(&auth, &user).await?;
-    let tokens = accounts.refresh_tokens(&auth, &tokens.refresh_token).await?;
+## Everything in one place
 
-    // ...or a cookie, checked by `SessionMiddleware`.
-    let config = SessionConfig::default();
-    let cookie = config.cookie(accounts.start_session(&user, config.ttl).await?);
+`accounts` is an `Accounts`, and `user` the `CurrentUser` of a request.
 
-    accounts.logout_everywhere(&user.id).await
-}
-```
+| | |
+|---|---|
+| Register, log in | `accounts.register(registration, ip)`, `accounts.login(name, password, ip)` |
+| Stay logged in | `accounts.issue_tokens(&auth, &user)` or `accounts.start_session(&user, ttl)` |
+| Log out | `accounts.logout(&user)`, `accounts.logout_everywhere(&user.id)` |
+| Passwords | `accounts.change_password(...)`, `request_password_reset(...)`, `reset_password(...)` |
+| May they do this? | `user.require(PERMISSION)?`, or `accounts.require_now(&user, PERMISSION)` for the latest |
+| Someone acts on another user | `accounts.acting_as(&user).block(...)`, `delete_user`, `change_role`, `create_user` |
+| The app acts by itself | `accounts.as_system()`, the same without checks |
+| Teams | `accounts.teams().member(&team_id, &user)`, then `member.require(PERMISSION)?` |
 
-- **Usernames** are optional with `username_required: false`, for users who log in with their email.
-- **Tokens:** 15 minutes of access, renewed with single-use refresh tokens. Using one twice ends
-  that login.
-- **Your own data in tokens**, such as the company of a user: implement `TokenData`, set it with
-  `with_token_data`, and read it with `user.read_data()`.
-- **Sessions:** a random cookie of which only the hash is stored. Wrap the app in
-  `CrossOriginProtection` too, so other websites cannot use the cookie.
-- **Roles:** super admin, admin and user, plus your own with the permissions you choose. Check them
-  with `user.require(...)`, or for a whole section with `RequirePermission`. They work the same for
-  tokens and sessions.
-- **Acting on others:** `accounts.acting_as(&user)` blocks, deletes, creates or promotes users, within
-  the limits of who asks. Nobody can promote themselves, and the last super admin stays. For what the
-  app does by itself, `accounts.as_system()` checks nothing.
-- **Teams:** a role in each team that only counts there, after `with_teams`. Ask with
-  `accounts.teams().member(&team_id, &user)`, and then `member.require(...)`. Administrators manage
-  teams without seeing their data.
-- **Sensitive actions:** `accounts.require_now(&user, ...)` asks the database instead of the token.
-- **Failed logins** are limited per account and IP address, in the memory of each process. Pass the
-  address to `login`, or strangers can lock users out.
-- **Email verification** with a link or a code, and **password reset** with a link, after `with_email`. With `verified_email_required`,
-  strangers cannot find out whether an email has an account.
-- **Google, GitHub and Discord**, or your own provider, with the feature `oauth` and `with_providers`.
-  Users recognized by their ID, never joined with an account because of an equal email. For a database,
-  implement `IdentityStore`.
-- **Two-factor login** with codes from an app such as Google Authenticator, and recovery codes, after
-  `with_two_factor`. Users turn it on themselves. `login` then returns `Login::CodeNeeded` for them,
-  and `finish_login` takes the code. For a database, implement `TwoFactorStore`.
-- **Encryption:** `encrypt` and `decrypt` (AES-256-GCM), after `with_encryption_key`.
+## Databases
 
-Logging out stops a refresh token at once, but an access token works until it expires.
+Everything can run in memory, to try it out. For MongoDB, the stores are in
+[`cargo-smith`](https://crates.io/crates/cargo-smith), which can also generate a whole project with login. For
+another database, implement [two small traits](docs/databases.md), or more for more features.
+
+## Good to know
+
+- Requires Rust 1.88.
+- The feature `oauth` adds Google, GitHub and Discord. Everything else is always there.
+- This is a young crate without an outside audit. Its [limits](docs/production.md#what-it-does-not-do) are
+  written down.
+
+## License
+
+MIT

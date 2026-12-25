@@ -15,6 +15,9 @@
 //! * [`Accounts::acting_as`] lets some users block, delete or promote others, without
 //!   giving them more power than they have.
 //!
+//! **New here?** The [guides](https://github.com/Hero472/cargo-smith/tree/main/crates/smith-auth#guides)
+//! start with a complete app, and explain each topic. This is the reference.
+//!
 //! ```
 //! use actix_web::{App, web};
 //! use smith_auth::{AuthError, AuthService, CurrentUser, JwtMiddleware, Permission};
@@ -97,6 +100,30 @@ pub use stores::{Identity, IdentityStore, LoginAttempt, MemoryIdentities};
 pub use stores::{MemoryTwoFactor, PendingLogin, TwoFactor, TwoFactorStore};
 pub use two_factor::Login;
 
+/// Compiles the examples in the README and the guides.
 #[cfg(doctest)]
-#[doc = include_str!("../README.md")]
-struct ReadmeExamples;
+mod guides {
+    #[doc = include_str!("../README.md")]
+    struct Readme;
+    #[doc = include_str!("../docs/getting-started.md")]
+    struct GettingStarted;
+    #[doc = include_str!("../docs/how-it-works.md")]
+    struct HowItWorks;
+    #[doc = include_str!("../docs/accounts.md")]
+    struct Accounts;
+    #[doc = include_str!("../docs/tokens-and-sessions.md")]
+    struct TokensAndSessions;
+    #[doc = include_str!("../docs/roles.md")]
+    struct Roles;
+    #[doc = include_str!("../docs/teams.md")]
+    struct Teams;
+    #[cfg(feature = "oauth")]
+    #[doc = include_str!("../docs/providers.md")]
+    struct Providers;
+    #[doc = include_str!("../docs/two-factor.md")]
+    struct TwoFactor;
+    #[doc = include_str!("../docs/databases.md")]
+    struct Databases;
+    #[doc = include_str!("../docs/production.md")]
+    struct Production;
+}
