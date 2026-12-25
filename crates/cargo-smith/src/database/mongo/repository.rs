@@ -8,7 +8,7 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use super::documents::{from_document, id_to_bson, to_document};
 use super::pagination::MongoPaginationExt;
-use super::{Db, database_error};
+use super::{Db, OwnedRepository, database_error};
 use crate::common::extractors::pagination::{PaginatedResponse, PaginationQuery};
 use crate::database::{DbError, QueryFields, Repository};
 
@@ -20,6 +20,8 @@ use crate::database::{DbError, QueryFields, Repository};
 #[derive(Clone)]
 pub struct MongoRepository<T: Send + Sync> {
     collection: Collection<T>,
+    /// Limits everything to items with this field and value.
+    owner: Option<(&'static str, String)>,
 }
 
 impl<T: Send + Sync> MongoRepository<T> {
@@ -31,7 +33,32 @@ impl<T: Send + Sync> MongoRepository<T> {
     }
 
     pub(super) fn from_collection(collection: Collection<T>) -> Self {
-        Self { collection }
+        Self {
+            collection,
+            owner: None,
+        }
+    }
+
+    /// Makes it impossible to forget whose items are meant. See [`OwnedRepository`].
+    ///
+    /// `field` holds the ID of the owner, as a string, under its name in the database.
+    pub fn owned_by(self, field: &'static str) -> OwnedRepository<T> {
+        OwnedRepository::new(self, field)
+    }
+
+    pub(super) fn scoped(&self, field: &'static str, owner: String) -> Self {
+        Self {
+            collection: self.collection.clone(),
+            owner: Some((field, owner)),
+        }
+    }
+
+    /// Adds the owner to a filter. With `$and`, so the filter cannot replace it.
+    fn filter(&self, filter: Document) -> Document {
+        match &self.owner {
+            Some((field, owner)) => doc! { "$and": [{ *field: owner }, filter] },
+            None => filter,
+        }
     }
 
     /// Returns the underlying collection, for queries beyond [`Repository`].
@@ -54,7 +81,7 @@ where
     async fn find_all(&self) -> Result<Vec<T>, DbError> {
         let documents: Vec<Document> = self
             .documents()
-            .find(doc! {})
+            .find(self.filter(doc! {}))
             .await
             .map_err(database_error)?
             .try_collect()
@@ -65,7 +92,7 @@ where
 
     async fn find_by_id(&self, id: &str) -> Result<Option<T>, DbError> {
         self.documents()
-            .find_one(doc! { "_id": id_to_bson(id) })
+            .find_one(self.filter(doc! { "_id": id_to_bson(id) }))
             .await
             .map_err(database_error)?
             .map(from_document)
@@ -77,6 +104,9 @@ where
         if !document.contains_key("_id") {
             document.insert("_id", ObjectId::new());
         }
+        if let Some((field, owner)) = &self.owner {
+            document.insert(*field, owner);
+        }
         self.documents()
             .insert_one(&document)
             .await
@@ -85,10 +115,13 @@ where
     }
 
     async fn update(&self, id: &str, item: &T) -> Result<bool, DbError> {
-        let filter = doc! { "_id": id_to_bson(id) };
+        let filter = self.filter(doc! { "_id": id_to_bson(id) });
         let mut document = to_document(item)?;
         // IDs are immutable, and `$set` rejects an empty document on older servers.
         document.remove("_id");
+        if let Some((field, _)) = &self.owner {
+            document.remove(field);
+        }
         if document.is_empty() {
             let count = self
                 .documents()
@@ -108,7 +141,7 @@ where
     async fn delete(&self, id: &str) -> Result<bool, DbError> {
         let result = self
             .documents()
-            .delete_one(doc! { "_id": id_to_bson(id) })
+            .delete_one(self.filter(doc! { "_id": id_to_bson(id) }))
             .await
             .map_err(database_error)?;
         Ok(result.deleted_count > 0)
@@ -119,7 +152,7 @@ where
         query: &PaginationQuery,
         fields: QueryFields<'_>,
     ) -> Result<PaginatedResponse<T>, DbError> {
-        let filter = query.to_filter(fields);
+        let filter = self.filter(query.to_filter(fields));
         let total = self
             .documents()
             .count_documents(filter.clone())

@@ -66,6 +66,17 @@ pub fn check(app: &Server, admin_password: &str) {
         assert_eq!(resend.0, 200);
     }
 
+    // Without a username, and with "email" to log in
+    let eva = json!({ "email": "eva@x.test", "password": password });
+    let registered = app.call("POST", "/auth/register", "", eva.clone());
+    assert_eq!(registered.0, 201);
+    app.wait_for_output("Hi there, confirm");
+    let code = app.wait_for_output("or this code: ");
+    let body = json!({ "email": "eva@x.test", "code": code, "password": password });
+    assert_eq!(verify(body), 200);
+    let (status, body) = app.call("POST", "/auth/login", "", eva);
+    assert_eq!(status, 200, "{body}");
+
     // A forgotten password
     for email in ["bob@x.test", "nobody@x.test"] {
         let body = json!({ "email": email });

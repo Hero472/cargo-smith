@@ -14,7 +14,7 @@ pub use smith_auth::{AuthService, Claims, CurrentUser, JwtMiddleware, TokenPair,
 
 // Accounts & Sessions
 pub use smith_auth::{Accounts, AccountsConfig, LoginLimits, Registration, UserRecord, client_ip};
-pub use smith_auth::{CrossOriginProtection, SessionConfig, SessionMiddleware};
+pub use smith_auth::{CrossOriginProtection, SessionConfig, SessionMiddleware, TokenData};
 
 // Email
 pub use async_trait::async_trait;
@@ -28,6 +28,7 @@ pub use smith_auth::{create_auth_aliases, define_custom_roles};
 
 // Database
 pub use database::mongo::{Db, MongoRepository, MongoSessions, MongoUsers, MongoVerifications};
+pub use database::mongo::{OwnedItems, OwnedRepository};
 pub use database::repository::{DbError, QueryFields, Repository};
 
 // Errors & Responses

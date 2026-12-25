@@ -68,7 +68,7 @@ async fn stores_users_and_logins() {
     let users = MongoUsers::new(&db).await.unwrap();
     MongoUsers::new(&db).await.expect("restarting works");
     let new_user = |username: &str, email: Option<&str>| NewUser {
-        username: username.into(),
+        username: Some(username.into()),
         email: email.map(Into::into),
         email_verified_at: None,
         password_hash: Some("old".into()),
@@ -87,10 +87,21 @@ async fn stores_users_and_logins() {
     // Several users without an email are fine.
     let bob = users.create(new_user("bob", None)).await.unwrap();
     users.create(new_user("eva", None)).await.unwrap();
+    // So are several without a username.
+    for email in ["one@x.test", "two@x.test"] {
+        let nameless = NewUser {
+            username: None,
+            ..new_user("", Some(email))
+        };
+        users.create(nameless).await.unwrap();
+        let found = users.find_by_email(email).await.unwrap().unwrap();
+        assert!(found.username.is_none());
+    }
 
     let find = async || users.find_by_id(&user.id).await.unwrap().unwrap();
     let now = SystemTime::now();
     let changes = [
+        UserChange::Username(Some("anita".into())),
         UserChange::Password("new".into()),
         UserChange::Role("admin".into()),
         UserChange::Email {
@@ -109,6 +120,7 @@ async fn stores_users_and_logins() {
     let found = find().await;
     assert_eq!(found.password_hash.as_deref(), Some("new"));
     assert_eq!(found.role, "admin");
+    assert_eq!(found.username.as_deref(), Some("anita"));
     assert!(found.email_verified_at.is_some() && found.blocked_at.is_some());
     assert_eq!(found.blocked_reason.as_deref(), Some("spam"));
     assert!(found.is_blocked());
@@ -133,7 +145,15 @@ async fn stores_users_and_logins() {
         users.update(&bob.id, taken).await,
         Err(StoreError::DuplicateEmail)
     ));
-    assert!(users.find_by_username("ana").await.unwrap().is_some());
+    let taken = UserChange::Username(Some("anita".into()));
+    assert!(matches!(
+        users.update(&bob.id, taken).await,
+        Err(StoreError::DuplicateUsername)
+    ));
+    assert!(users.find_by_username("anita").await.unwrap().is_some());
+    let removed = users.update(&user.id, UserChange::Username(None)).await;
+    assert!(removed.unwrap());
+    assert!(find().await.username.is_none());
     assert!(users.find_by_email("ana@y.test").await.unwrap().is_some());
     assert!(users.find_by_id("not-an-id").await.unwrap().is_none());
     assert!(users.delete(&bob.id).await.unwrap());
@@ -210,5 +230,63 @@ async fn stores_verifications() {
 
     store.delete_for_user("bob").await.unwrap();
     assert!(store.find_by_token("bob").await.unwrap().is_none());
+    db.client.database(&db.db_name).drop().await.unwrap();
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Invoice {
+    #[serde(rename = "_id")]
+    id: Option<String>,
+    company_id: String,
+    total: i64,
+}
+
+#[actix_web::test]
+#[ignore = "needs MONGODB_URL"]
+async fn owned_items_stay_with_their_owner() {
+    let url = std::env::var("MONGODB_URL").expect("set MONGODB_URL to run this test");
+    let db = Db::connect(&url, &format!("smith_owned_{}", std::process::id()))
+        .await
+        .unwrap();
+    let invoices = db.collection::<Invoice>("invoices").owned_by("company_id");
+    let (ours, theirs) = (invoices.of("42"), invoices.of("43"));
+    let invoice = |company: &str, total| Invoice {
+        id: None,
+        company_id: company.into(),
+        total,
+    };
+
+    // The owner comes from `of`, and not from the item.
+    let mine = ours.create(&invoice("43", 1)).await.unwrap();
+    assert_eq!(mine.company_id, "42");
+    let other = theirs.create(&invoice("43", 2)).await.unwrap();
+    let other_id = other.id.clone().unwrap();
+
+    // Nothing of another owner can be read, changed or deleted.
+    assert_eq!(ours.find_all().await.unwrap(), std::slice::from_ref(&mine));
+    assert!(ours.find_by_id(&other_id).await.unwrap().is_none());
+    assert!(!ours.update(&other_id, &invoice("42", 9)).await.unwrap());
+    assert!(!ours.delete(&other_id).await.unwrap());
+    assert_eq!(theirs.find_all().await.unwrap(), [other]);
+
+    // Not even when clients may filter by the owner.
+    let fields = QueryFields {
+        filter: &["company_id"],
+        ..Default::default()
+    };
+    for (query, total) in [("", 1), ("company_id=42", 1), ("company_id=43", 0)] {
+        let query = actix_web::web::Query::<PaginationQuery>::from_query(query).unwrap();
+        let page = ours.find_paginated(&query, fields).await.unwrap();
+        assert_eq!((page.meta.total, page.items.len()), (total, total as usize));
+    }
+
+    // An update cannot give an item away.
+    let id = mine.id.clone().unwrap();
+    assert!(ours.update(&id, &invoice("43", 5)).await.unwrap());
+    let updated = ours.find_by_id(&id).await.unwrap().unwrap();
+    assert_eq!((&*updated.company_id, updated.total), ("42", 5));
+
+    assert_eq!(invoices.all_owners().find_all().await.unwrap().len(), 2);
+    assert!(ours.delete(&id).await.unwrap());
     db.client.database(&db.db_name).drop().await.unwrap();
 }

@@ -484,7 +484,7 @@ mod tests {
         // A taken username is reported whatever the email is.
         for email in [EMAIL, "free@example.com"] {
             let registration = Registration {
-                username: "ana".into(),
+                username: Some("ana".into()),
                 email: Some(email.into()),
                 ..taken.clone()
             };

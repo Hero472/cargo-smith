@@ -10,7 +10,7 @@ use smith_auth::{Admin, AnyOf, AuthGuard, AuthService, JwtMiddleware, User};
 type RequireStaff = AuthGuard<AnyOf<(Admin, User)>>;
 
 async fn dashboard(guard: RequireStaff) -> String {
-    format!("hello {}", guard.username)
+    format!("hello {}", guard.id)
 }
 
 #[actix_web::main]
@@ -45,7 +45,7 @@ use smith_auth::{
 async fn example(auth: AuthService) -> Result<(), smith_auth::AuthError> {
     let accounts = Accounts::new(MemoryUsers::default(), MemorySessions::default());
     let registration = Registration {
-        username: "ana".into(),
+        username: Some("ana".into()),
         email: Some("ana@example.com".into()),
         password: "correct horse".into(),
     };
@@ -64,8 +64,11 @@ async fn example(auth: AuthService) -> Result<(), smith_auth::AuthError> {
 }
 ```
 
+- **Usernames** are optional with `username_required: false`, for users who log in with their email.
 - **Tokens:** 15 minutes of access, renewed with single-use refresh tokens. Using one twice ends
   that login.
+- **Your own data in tokens**, such as the company of a user: implement `TokenData`, set it with
+  `with_token_data`, and read it with `guard.read_data()`.
 - **Sessions:** a random cookie of which only the hash is stored. Wrap the app in
   `CrossOriginProtection` too, so other websites cannot use the cookie.
 - **Guards:** `RequireAuth`, `RequireAnyRole`, `RequireAdmin`, `RequireUser`, `RequireGuest`, or

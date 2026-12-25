@@ -6,7 +6,11 @@ use serde::Deserialize;
 /// with `{:?}`, because it holds the password.
 #[derive(Clone, Deserialize)]
 pub struct Registration {
-    pub username: String,
+    /// Can be left out if [`username_required`](crate::AccountsConfig::username_required)
+    /// is off.
+    pub username: Option<String>,
+    /// Can be left out if [`email_required`](crate::AccountsConfig::email_required)
+    /// is off.
     pub email: Option<String>,
     pub password: String,
 }

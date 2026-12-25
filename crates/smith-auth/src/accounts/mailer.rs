@@ -15,7 +15,8 @@ pub trait Mailer: Send + Sync + 'static {
 #[derive(Clone)]
 pub struct Email {
     pub to: String,
-    pub username: String,
+    /// `None` for users without one.
+    pub username: Option<String>,
     pub message: Message,
 }
 

@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use serde::{Serialize, de::DeserializeOwned};
+use smith_auth::AuthError;
 use thiserror::Error;
 
 use crate::common::extractors::pagination::{PaginatedResponse, PaginationQuery};
@@ -20,6 +21,13 @@ pub enum DbError {
     Database(String),
     #[error("serialization error: {0}")]
     Serialization(String),
+}
+
+/// So that `?` works in [`TokenData::load`](smith_auth::TokenData::load) and similar.
+impl From<DbError> for AuthError {
+    fn from(err: DbError) -> Self {
+        Self::Internal(err.to_string())
+    }
 }
 
 /// The fields clients may use in a paginated query.

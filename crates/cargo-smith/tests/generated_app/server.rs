@@ -47,6 +47,7 @@ impl Server {
             .env("DATABASE_URL", crate::mongodb_url())
             .env("DATABASE_NAME", format!("smith_e2e_{port}"))
             .env("BEHIND_PROXY", "true")
+            .env("USERNAME_REQUIRED", "false")
             .env("ALLOWED_ORIGINS", "http://web.test")
             .env_remove("JWT_SECRET")
             .stdout(Stdio::piped())

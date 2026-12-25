@@ -3,6 +3,7 @@
 use std::time::{Duration, SystemTime};
 
 use super::Accounts;
+use super::token_data::warn_if_large;
 use crate::stores::{Session, UserRecord};
 use crate::{AuthError, AuthService, TokenPair, generate_secret};
 
@@ -25,12 +26,15 @@ impl Accounts {
             rotated_at: None,
             expires_at: SystemTime::now() + self.inner.config.refresh_ttl,
         };
-        let pair = auth.session_pair(user, &session, &self.inner.config)?;
+        let data = self.load_token_data(user).await?;
+        data.iter().for_each(warn_if_large);
+        let pair = auth.session_pair(user, data, &session, &self.inner.config)?;
         self.inner.sessions.create(session).await?;
         Ok(pair)
     }
 
-    /// Exchanges a refresh token for a new pair, with the user's current role.
+    /// Exchanges a refresh token for a new pair, with the user's current role
+    /// and [`TokenData`](crate::TokenData).
     ///
     /// Each refresh token works once. If it is used again it was probably
     /// stolen, so that login is ended for everyone holding its tokens.
@@ -55,6 +59,8 @@ impl Accounts {
             return Err(AuthError::Blocked);
         }
 
+        // Before using up the token, in case it fails.
+        let data = self.load_token_data(&user).await?;
         let next = generate_secret();
         let expires_at = SystemTime::now() + self.inner.config.refresh_ttl;
         let sessions = &self.inner.sessions;
@@ -64,7 +70,7 @@ impl Accounts {
             return Err(REJECTED);
         };
         if rotated || is_retry(&session, &used) {
-            return auth.session_pair(&user, &session, &self.inner.config);
+            return auth.session_pair(&user, data, &session, &self.inner.config);
         }
         tracing::warn!(user_id = %user.id, "refresh token used twice, ending that login");
         sessions.delete(&id).await?;

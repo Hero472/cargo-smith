@@ -7,6 +7,7 @@ use super::limiter::{Limiter, LoginLimiter};
 use super::mailer::Mailer;
 use super::messages::EmailSender;
 use super::registration::Registration;
+use super::token_data::{LoadJson, TokenData};
 use super::validation;
 use crate::auth::password;
 use crate::stores::{
@@ -25,6 +26,7 @@ use crate::{AuthError, CurrentUser, Role, RoleType};
 pub struct Accounts {
     pub(super) inner: Arc<Inner>,
     pub(super) email: Option<Arc<EmailSender>>,
+    pub(super) token_data: Option<Arc<dyn LoadJson>>,
 }
 
 pub(super) struct Inner {
@@ -55,6 +57,7 @@ impl Accounts {
                 config,
             }),
             email: None,
+            token_data: None,
         }
     }
 
@@ -66,6 +69,12 @@ impl Accounts {
         mailer: impl Mailer,
     ) -> Self {
         self.email = Some(Arc::new(EmailSender::new(verifications, mailer)));
+        self
+    }
+
+    /// Adds your own data to the tokens of each user. See [`TokenData`].
+    pub fn with_token_data(mut self, source: impl TokenData) -> Self {
+        self.token_data = Some(Arc::new(source));
         self
     }
 
@@ -91,14 +100,18 @@ impl Accounts {
         registration: Registration,
         ip: Option<IpAddr>,
     ) -> Result<Option<UserRecord>, AuthError> {
+        if self.inner.config.username_required && registration.username.is_none() {
+            return Err(AuthError::Invalid("username is required"));
+        }
         if self.inner.config.email_required && registration.email.is_none() {
             return Err(AuthError::Invalid("email is required"));
         }
         let registration = self.validate(registration)?;
         self.limit_requests(ip)?;
         // Checked first, so the answer for a taken username never depends on the email.
-        let username = &registration.username;
-        if self.inner.users.find_by_username(username).await?.is_some() {
+        if let Some(username) = &registration.username
+            && self.inner.users.find_by_username(username).await?.is_some()
+        {
             return Err(AuthError::UsernameTaken);
         }
 
@@ -118,7 +131,7 @@ impl Accounts {
     }
 
     /// Creates a user with a chosen role, for example from an administration page.
-    /// The email is optional, and no message is sent.
+    /// Either the username or the email can be left out, and no message is sent.
     ///
     /// Never take the role from an unprivileged request.
     pub async fn create_user(
@@ -137,9 +150,15 @@ impl Accounts {
     }
 
     fn validate(&self, registration: Registration) -> Result<Registration, AuthError> {
-        let username = validation::normalize(&registration.username);
+        let username = registration.username.as_deref();
+        let username = username.map(validation::normalize);
         let email = registration.email.as_deref().map(validation::normalize);
-        validation::check_username(&username)?;
+        if username.is_none() && email.is_none() {
+            return Err(AuthError::Invalid("username or email is required"));
+        }
+        if let Some(username) = &username {
+            validation::check_username(username)?;
+        }
         if let Some(email) = &email {
             validation::check_email(email)?;
         }
@@ -199,9 +218,9 @@ impl Accounts {
         // answer as if it had been free.
         let rejected = || {
             AuthError::Unauthorized(if verified_only {
-                "invalid username or password, or the email is not verified yet"
+                "invalid credentials, or the email is not verified yet"
             } else {
-                "invalid username or password"
+                "invalid credentials"
             })
         };
 
@@ -226,7 +245,7 @@ impl Accounts {
             .ok_or_else(rejected)?;
         self.inner.limiter.succeeded(&name, ip);
         // The user may type the other one next time.
-        for name in std::iter::once(&user.username).chain(&user.email) {
+        for name in user.username.iter().chain(&user.email) {
             self.inner.limiter.remember(name, ip);
         }
 
@@ -265,6 +284,44 @@ impl Accounts {
             .await?;
         self.logout_everywhere(user_id).await?;
         self.password_changed(&user).await
+    }
+
+    /// Changes a username, or removes it with `None`. Returns `false` if there is no
+    /// such user.
+    ///
+    /// The old one is free for others at once, so refer to users by their ID. Access
+    /// tokens already issued keep the old one until they expire.
+    ///
+    /// # Errors
+    /// [`AuthError::UsernameTaken`], and [`AuthError::Invalid`] if it is not
+    /// acceptable, or is removed although it is
+    /// [required](AccountsConfig::username_required) or the user has no email.
+    pub async fn change_username(
+        &self,
+        user_id: &str,
+        username: Option<&str>,
+    ) -> Result<bool, AuthError> {
+        let username = username.map(validation::normalize);
+        if let Some(username) = &username {
+            validation::check_username(username)?;
+        } else {
+            if self.inner.config.username_required {
+                return Err(AuthError::Invalid("username is required"));
+            }
+            match self.inner.users.find_by_id(user_id).await? {
+                Some(user) if user.email.is_none() => {
+                    return Err(AuthError::Invalid("username or email is required"));
+                }
+                Some(_) => {}
+                None => return Ok(false),
+            }
+        }
+        let change = UserChange::Username(username);
+        let changed = self.inner.users.update(user_id, change).await;
+        changed.map_err(|e| match e {
+            StoreError::DuplicateUsername => AuthError::UsernameTaken,
+            other => other.into(),
+        })
     }
 
     /// Blocks a user and ends all their logins. Returns `false` if there is no such user.
@@ -338,7 +395,10 @@ mod tests {
             .register(registration(" Ana ", PASSWORD), None)
             .await;
         let user = user.unwrap().unwrap();
-        assert_eq!((&*user.username, &*user.role), ("ana", "user"));
+        assert_eq!(
+            (user.username.as_deref(), &*user.role),
+            (Some("ana"), "user")
+        );
         assert_eq!(user.email.as_deref(), Some("ana@example.com"));
         assert!(user.email_verified_at.is_none());
 
@@ -348,7 +408,7 @@ mod tests {
         for (name, password) in [("ana", "wrong"), ("nobody", PASSWORD), ("", "")] {
             assert!(matches!(
                 accounts.login(name, password, None).await,
-                Err(AuthError::Unauthorized("invalid username or password"))
+                Err(AuthError::Unauthorized("invalid credentials"))
             ));
         }
     }
@@ -363,7 +423,7 @@ mod tests {
             Err(AuthError::UsernameTaken)
         ));
         let same_email = Registration {
-            username: "other".into(),
+            username: Some("other".into()),
             ..ana
         };
         assert!(matches!(
@@ -395,6 +455,83 @@ mod tests {
         assert!(accounts.register(no_email.clone(), None).await.is_err());
         let admin = accounts.create_user(no_email, &DefaultRoles::Admin).await;
         assert_eq!(admin.unwrap().role, "admin");
+    }
+
+    fn without_username(name: &str) -> Registration {
+        Registration {
+            username: None,
+            ..registration(name, PASSWORD)
+        }
+    }
+
+    #[actix_web::test]
+    async fn usernames_can_be_optional() {
+        let required = accounts();
+        assert!(matches!(
+            required.register(without_username("ana"), None).await,
+            Err(AuthError::Invalid("username is required"))
+        ));
+
+        let config = AccountsConfig {
+            username_required: false,
+            email_required: false,
+            ..Default::default()
+        };
+        let accounts =
+            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config);
+        let auth = AuthService::new(generate_secret()).unwrap();
+        for name in ["ana", "bob"] {
+            let user = accounts.register(without_username(name), None).await;
+            assert!(user.unwrap().unwrap().username.is_none());
+            let email = format!("{name}@example.com");
+            let user = accounts.login(&email, PASSWORD, None).await.unwrap();
+            let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+            let claims = auth.verify_access_token(&tokens.access_token).unwrap();
+            assert!(CurrentUser::from(claims).username.is_none());
+        }
+
+        let neither = Registration {
+            email: None,
+            ..without_username("eva")
+        };
+        assert!(accounts.register(neither.clone(), None).await.is_err());
+        let created = accounts.create_user(neither, &DefaultRoles::User).await;
+        assert!(created.is_err());
+    }
+
+    #[actix_web::test]
+    async fn usernames_can_change() {
+        let config = AccountsConfig {
+            username_required: false,
+            ..Default::default()
+        };
+        let optional =
+            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config);
+        let ana = optional.register(without_username("ana"), None).await;
+        let ana = ana.unwrap().unwrap().id;
+        let bob = registration("bob", PASSWORD);
+        optional.register(bob, None).await.unwrap();
+
+        assert!(matches!(
+            optional.change_username(&ana, Some("BOB")).await,
+            Err(AuthError::UsernameTaken)
+        ));
+        assert!(optional.change_username(&ana, Some("a b")).await.is_err());
+        assert!(optional.change_username(&ana, Some("Ana")).await.unwrap());
+        assert!(optional.login("ana", PASSWORD, None).await.is_ok());
+        assert!(optional.change_username(&ana, None).await.unwrap());
+        assert!(optional.login("ana", PASSWORD, None).await.is_err());
+        for name in [Some("eva"), None] {
+            assert!(!optional.change_username("nobody", name).await.unwrap());
+        }
+
+        // Nobody may end up without any name to log in with.
+        let user = stored_user(&optional).await;
+        assert!(optional.change_username(&user.id, None).await.is_err());
+        let required = accounts();
+        let user = required.register(registration("ana", PASSWORD), None).await;
+        let id = user.unwrap().unwrap().id;
+        assert!(required.change_username(&id, None).await.is_err());
     }
 
     #[actix_web::test]

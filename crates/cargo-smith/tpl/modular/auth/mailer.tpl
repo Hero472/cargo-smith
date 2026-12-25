@@ -16,7 +16,7 @@ impl Mailer for ConsoleMailer {
 
 fn text(email: &Email) -> Result<String, MailError> {
     let app_url = Config::get_or("APP_URL", "http://localhost:3000");
-    let name = &email.username;
+    let name = email.username.as_deref().unwrap_or("there");
     match &email.message {
         Message::VerifyEmail { token, code } => Ok(format!(
             "Hi {name}, confirm your email with this link:\n\

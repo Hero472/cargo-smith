@@ -354,7 +354,10 @@ mod tests {
     #[test]
     fn current_user_from_claims() {
         let user = CurrentUser::from(create_claims("user"));
-        assert_eq!((&*user.id, &*user.username), ("123", "testuser"));
+        assert_eq!(
+            (&*user.id, user.username.as_deref()),
+            ("123", Some("testuser"))
+        );
         assert!(user.is_user() && !user.is_admin());
         assert_eq!(user.session_id.as_deref(), Some("login"));
         assert_eq!(

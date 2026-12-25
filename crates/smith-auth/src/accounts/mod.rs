@@ -11,6 +11,7 @@ mod messages;
 mod password_reset;
 pub mod registration;
 mod sessions;
+pub mod token_data;
 mod tokens;
 mod validation;
 
@@ -50,7 +51,10 @@ pub(crate) mod test_utils {
         pub async fn wait_for(&self, count: usize) -> Email {
             for _ in 0..1000 {
                 if let Some(email) = lock(&self.0).get(count - 1) {
-                    assert_eq!((&*email.to, &*email.username), (EMAIL, "ana"));
+                    assert_eq!(
+                        (&*email.to, email.username.as_deref()),
+                        (EMAIL, Some("ana"))
+                    );
                     return email.clone();
                 }
                 rt::time::sleep(Duration::from_millis(10)).await;
@@ -77,7 +81,7 @@ pub(crate) mod test_utils {
 
     pub fn registration(username: &str, password: &str) -> Registration {
         Registration {
-            username: username.into(),
+            username: Some(username.into()),
             email: Some(format!("{}@example.com", username.trim())),
             password: password.into(),
         }
@@ -86,7 +90,7 @@ pub(crate) mod test_utils {
     /// A stored user without the cost of hashing a password.
     pub async fn stored_user(accounts: &Accounts) -> UserRecord {
         let user = NewUser {
-            username: "ana".into(),
+            username: Some("ana".into()),
             email: None,
             email_verified_at: None,
             password_hash: None,

@@ -13,7 +13,7 @@ use super::claims::{Claims, TokenType};
 use super::encryption::Encryptor;
 use super::password;
 use crate::stores::{Session, UserRecord};
-use crate::{AccountsConfig, AuthError, Role, RoleType};
+use crate::{AccountsConfig, AuthError, CurrentUser, Role, RoleType};
 
 /// Shortest JWT secret accepted, matching the HS256 output size.
 const MIN_SECRET_BYTES: usize = 32;
@@ -156,13 +156,15 @@ impl AuthService {
         role: &impl RoleType,
     ) -> Result<TokenPair, AuthError> {
         let data = json!({ "username": username, "role": role.as_str() });
-        self.sign_pair(id, data, Ttl::renewable_for(Duration::days(7)), None)
+        let ttl = Ttl::renewable_for(Duration::days(7));
+        self.sign_pair(id, data.clone(), data, ttl, None)
     }
 
     /// Issues tokens with the `guest` role: 15 minutes of access, renewable for 1 hour.
     pub fn guest_token_pair(&self, id: &str, username: &str) -> Result<TokenPair, AuthError> {
         let data = json!({ "username": username, "role": Role::GUEST.as_str() });
-        self.sign_pair(id, data, Ttl::renewable_for(Duration::hours(1)), None)
+        let ttl = Ttl::renewable_for(Duration::hours(1));
+        self.sign_pair(id, data.clone(), data, ttl, None)
     }
 
     /// Exchanges a stateless refresh token for a new pair with the same user data.
@@ -179,27 +181,33 @@ impl AuthService {
         let ttl = i64::try_from(claims.exp.saturating_sub(claims.iat)).unwrap_or(0);
         self.sign_pair(
             &claims.sub,
+            claims.data.clone(),
             claims.data,
             Ttl::renewable_for(Duration::seconds(ttl)),
             None,
         )
     }
 
-    /// Issues tokens tied to a stored session.
+    /// Issues tokens tied to a stored session. Only the access token gets `app_data`.
     pub(crate) fn session_pair(
         &self,
         user: &UserRecord,
+        app_data: Option<Value>,
         session: &Session,
         config: &AccountsConfig,
     ) -> Result<TokenPair, AuthError> {
         let data = json!({ "username": user.username, "role": user.role });
+        let mut access_data = data.clone();
+        if let Some(app_data) = app_data {
+            access_data[CurrentUser::APP_DATA] = app_data;
+        }
         let duration =
             |ttl| Duration::from_std(ttl).map_err(|e| AuthError::Internal(e.to_string()));
         let ttl = Ttl {
             access: duration(config.access_ttl)?,
             refresh: duration(config.refresh_ttl)?,
         };
-        self.sign_pair(&user.id, data, ttl, Some(session))
+        self.sign_pair(&user.id, access_data, data, ttl, Some(session))
     }
 
     /// Verifies an access token and returns its claims.
@@ -237,21 +245,21 @@ impl AuthService {
     fn sign_pair(
         &self,
         sub: &str,
-        data: Value,
+        access_data: Value,
+        refresh_data: Value,
         ttl: Ttl,
         session: Option<&Session>,
     ) -> Result<TokenPair, AuthError> {
-        let sign = |token_type, ttl, jti| {
-            let mut claims =
-                Claims::with_expiration(sub.to_string(), token_type, data.clone(), ttl);
+        let sign = |token_type, data, ttl, jti| {
+            let mut claims = Claims::with_expiration(sub.to_string(), token_type, data, ttl);
             claims.sid = session.map(|s| s.id.clone());
             claims.jti = jti;
             self.sign(&claims)
         };
         let refresh_id = session.and_then(|s| s.refresh_id.clone());
         Ok(TokenPair {
-            access_token: sign(TokenType::Access, ttl.access, None)?,
-            refresh_token: sign(TokenType::Refresh, ttl.refresh, refresh_id)?,
+            access_token: sign(TokenType::Access, access_data, ttl.access, None)?,
+            refresh_token: sign(TokenType::Refresh, refresh_data, ttl.refresh, refresh_id)?,
         })
     }
 

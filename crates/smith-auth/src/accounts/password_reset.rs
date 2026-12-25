@@ -95,7 +95,7 @@ impl Accounts {
         self.logout_everywhere(&user.id).await?;
         self.discard_links(&link.email, Purpose::VerifyEmail)
             .await?;
-        for name in [&user.username, &link.email] {
+        for name in user.username.iter().chain([&link.email]) {
             self.inner.limiter.reset(name);
         }
         self.password_changed(&user).await

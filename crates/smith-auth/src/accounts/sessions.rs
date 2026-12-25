@@ -2,6 +2,8 @@
 
 use std::time::{Duration, SystemTime};
 
+use serde_json::{Value, json};
+
 use super::Accounts;
 use crate::stores::{Session, UserRecord};
 use crate::{AuthError, AuthService, CurrentUser, generate_secret};
@@ -13,6 +15,8 @@ impl Accounts {
         user: &UserRecord,
         ttl: Duration,
     ) -> Result<String, AuthError> {
+        // Otherwise the login would seem to work, and every request after it fail.
+        self.load_token_data(user).await?;
         let token = generate_secret();
         let session = Session {
             id: session_id(&token),
@@ -36,9 +40,13 @@ impl Accounts {
             return Ok(None);
         }
         let user = self.inner.users.find_by_id(&session.user_id).await?;
-        let user = user.filter(|user| !user.is_blocked());
-        Ok(user.map(|user| CurrentUser {
+        let Some(user) = user.filter(|user| !user.is_blocked()) else {
+            return Ok(None);
+        };
+        let data = self.load_token_data(&user).await?;
+        Ok(Some(CurrentUser {
             session_id: Some(session.id),
+            data: data.map_or(Value::Null, |data| json!({ CurrentUser::APP_DATA: data })),
             ..user.into()
         }))
     }
@@ -64,7 +72,7 @@ mod tests {
         let ttl = Duration::from_secs(60);
         let token = accounts.start_session(&user, ttl).await.unwrap();
         let current = accounts.session_user(&token).await.unwrap().unwrap();
-        assert_eq!(current.username, "ana");
+        assert_eq!(current.username.as_deref(), Some("ana"));
         let id = current.session_id.unwrap();
         assert!(accounts.session_user(&id).await.unwrap().is_none());
     }
