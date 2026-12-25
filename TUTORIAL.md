@@ -137,7 +137,7 @@ pub async fn delete(
 Ana now gets a 403. Sellers and admins can delete: log in as `admin` with `ADMIN_PASSWORD` from `.env`.
 
 `CurrentUser` also tells who is calling, with `user.id` and `user.username`. To let an admin make Ana
-a seller, see [acting on other users](DOCUMENTATION.md#acting-on-other-users).
+a seller, see [acting on other users](crates/smith-auth/docs/roles.md#acting-on-other-users).
 
 ## 5. Use a cookie instead
 
@@ -155,4 +155,5 @@ there is no `/auth/refresh`: logging in sets a cookie, which the browser sends b
 | 401 `token expired` | Refresh the token or log in again |
 | `no readable .cargo-smith file` | Run `add feature` from the project's root folder |
 
-The [documentation](DOCUMENTATION.md) covers the rest of the library.
+Next: [the library](DOCUMENTATION.md) for responses, validation and the database, and the
+[guides about users and login](crates/smith-auth/README.md#guides).

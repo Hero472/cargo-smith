@@ -1,0 +1,190 @@
+# Users, passwords and emails
+
+- [Registering and logging in](#registering-and-logging-in)
+- [Emails: verifying and resetting passwords](#emails)
+- [Changing and deleting accounts](#changing-and-deleting-accounts)
+- [Hiding who has an account](#hiding-who-has-an-account)
+- [Settings](#settings)
+
+## Registering and logging in
+
+[Getting started](getting-started.md) has both. The details:
+
+- Users can log in with their username or their email. Both ignore case.
+- Usernames have 3 to 64 ASCII letters, digits or `. _ - +`. Passwords have at least 8 characters, and at
+  most 72 bytes, the limit of bcrypt.
+- `register` always gives the role `user`. For another one, see [roles](roles.md).
+- **Pass the client's address** with `client_ip(&req, false)`. Failed logins are then limited per address.
+  With `None`, anyone could lock a user out by failing on purpose.
+- Use `client_ip(&req, true)` behind a reverse proxy such as nginx, and only then.
+
+The first administrator is created when the app starts:
+
+```rust
+use smith_auth::{Accounts, AuthError, Registration};
+
+/// Does nothing if there is a super admin already.
+async fn first_admin(accounts: &Accounts, password: String) -> Result<(), AuthError> {
+    let admin = Registration {
+        username: Some("admin".into()),
+        email: None,
+        password,
+    };
+    accounts.create_first_admin(admin).await?;
+    Ok(())
+}
+```
+
+If you give the admin an email and set `verified_email_required`, they have to verify it before logging in,
+like everyone. No message is sent by itself, so ask for one with `resend_verification`.
+
+## Emails
+
+The crate decides what to send and to whom. You send it, by implementing `Mailer`:
+
+```rust
+use smith_auth::{Email, MailError, Mailer, Message, async_trait};
+
+struct MyMailer;
+
+#[async_trait]
+impl Mailer for MyMailer {
+    async fn send(&self, email: Email) -> Result<(), MailError> {
+        let text = match &email.message {
+            Message::VerifyEmail { token, code } => {
+                format!("Open https://example.com/verify?token={token} or type in {code}")
+            }
+            Message::ResetPassword { token } => {
+                format!("New password: https://example.com/reset?token={token}")
+            }
+            Message::PasswordChanged => "Your password was changed. Not you? Reset it.".into(),
+            Message::AlreadyRegistered => "You already have an account. Log in instead.".into(),
+            // `Message` can get more variants, so there must be an answer for the rest.
+            _ => return Err(MailError("no text for this message".into())),
+        };
+        send_with_your_service(&email.to, &text)
+            .await
+            .map_err(MailError)
+    }
+}
+
+async fn send_with_your_service(to: &str, text: &str) -> Result<(), String> {
+    todo!("SMTP, or a service, to {to}: {text}")
+}
+```
+
+Then turn it on with `.with_email(MemoryVerifications::default(), MyMailer)`.
+
+### Verifying an email
+
+`register` sends the first message. The link and the code both work, with the password:
+
+```rust
+use std::net::IpAddr;
+
+use smith_auth::{Accounts, AuthError};
+
+async fn verify(accounts: &Accounts, token: &str, ip: Option<IpAddr>) -> Result<(), AuthError> {
+    // From the link:
+    accounts.verify_email(token, "correct horse", ip).await?;
+    // Or typed in:
+    accounts
+        .verify_email_code("ana@example.com", "123456", "correct horse", ip)
+        .await?;
+    // Another message, for someone who is not logged in:
+    accounts.resend_verification("ana@example.com", ip).await
+}
+```
+
+- **Why the password?** Someone could register with your email and wait for you to click the link. They
+  would then share the account with you.
+- The link should open a page of yours that asks for the password, and posts it with the token.
+- The link works for 24 hours, and the code for 10 minutes and 5 attempts. An address gets at most one message
+  a minute, and 5 a day.
+- Users can log in before verifying, unless you set `verified_email_required`. Until `email_verified_at` is
+  set, do not trust the email.
+
+### Forgotten passwords
+
+```rust
+use std::net::IpAddr;
+
+use smith_auth::{Accounts, AuthError};
+
+async fn forgot(accounts: &Accounts, email: &str, ip: Option<IpAddr>) -> Result<(), AuthError> {
+    accounts.request_password_reset(email, ip).await
+}
+
+async fn reset(accounts: &Accounts, token: &str, new: &str) -> Result<(), AuthError> {
+    accounts.reset_password(token, new).await
+}
+```
+
+- Always answer `forgot` the same: "if this email has an account, a message is on its way".
+- The link works once, for an hour. An address gets at most one a minute, and 3 an hour.
+- A reset ends all logins, disconnects [Google and others](providers.md), and verifies the email. It does not
+  turn off [two-factor login](two-factor.md).
+
+## Changing and deleting accounts
+
+```rust
+use smith_auth::{Accounts, AuthError, CurrentUser};
+
+async fn my_account(accounts: &Accounts, user: &CurrentUser) -> Result<(), AuthError> {
+    // Ends all logins, also this one
+    accounts
+        .change_password(&user.id, "correct horse", "battery staple")
+        .await?;
+    accounts.change_username(&user.id, Some("ana_maria")).await?;
+    accounts.logout(user).await?; // this device
+    accounts.logout_everywhere(&user.id).await?;
+    accounts.as_system().delete_user(&user.id).await?;
+    Ok(())
+}
+```
+
+- Refer to users by `user.id` in your own data. Usernames can change, and the old one is free for others.
+- `as_system()` checks nothing. Use it for the user's own account, as here, or for what the app does by itself.
+  To block or delete **someone else**, see [acting on others](roles.md#acting-on-other-users).
+- Deleting a user does not touch your own data about them.
+- Changing the email is not possible yet.
+
+## Hiding who has an account
+
+With `verified_email_required` and `with_email`, strangers cannot find out whether an email has an account:
+
+- `register` returns `None` for a taken email, and tells its owner by email. **Answer the same as for a new
+  user.**
+- `login` does not say whether the account, the password or the verification is the problem.
+- Emails are sent after answering, so the time does not tell either.
+
+Usernames are public: `register` always reports a taken one.
+
+## Settings
+
+```rust
+use smith_auth::{Accounts, AccountsConfig, MemorySessions, MemoryUsers};
+
+fn accounts() -> Accounts {
+    let config = AccountsConfig {
+        username_required: false, // log in with only an email
+        verified_email_required: true,
+        min_password_length: 12,
+        ..Default::default()
+    };
+    Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config)
+}
+```
+
+| Setting | Default | |
+|---|---|---|
+| `username_required`, `email_required` | `true` | What `register` asks for. Every user needs at least one |
+| `verified_email_required` | `false` | No login before the email is verified |
+| `min_password_length` | 8 | |
+| `login_limits` | 10, 50 and 100 in 15 minutes | Failed logins for one account from one address, for all accounts from one address, and for one account from everywhere |
+| `request_limits` | 30 in 15 minutes | Registering, asking for emails and trying codes, from one address |
+| `access_ttl`, `refresh_ttl` | 15 minutes, 7 days | How long JWTs work |
+| `admins_enter_teams` | `false` | See [teams](teams.md) |
+
+After 100 failures for one account, only addresses where the user logged in during the last 30 days can still
+try. A password reset lifts this.

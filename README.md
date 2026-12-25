@@ -78,13 +78,19 @@ my-api/
 | [`cargo-smith`](crates/cargo-smith) | The CLI, plus the library generated apps use: responses, errors, validation, pagination, MongoDB repository |
 | [`smith-auth`](crates/smith-auth) | Accounts, JWT and session login, roles and permissions. Usable in any Actix Web app, with any database |
 
-See the [tutorial](TUTORIAL.md) for a walkthrough and the [documentation](DOCUMENTATION.md)
-for the library.
+## Documentation
+
+| | |
+|---|---|
+| [Tutorial](TUTORIAL.md) | Your first project, step by step |
+| [The library](DOCUMENTATION.md) | Responses, errors, validation, MongoDB and pagination |
+| [Users and login](crates/smith-auth/README.md#guides) | Guides for `smith-auth`: accounts, roles, teams, Google, two-factor login |
+| [Changelog](CHANGELOG.md) | What changed, and how to update |
 
 ## Before going to production
 
 - Anyone can register, and every logged-in user can use every feature. Put
-  [permissions](DOCUMENTATION.md#roles-and-permissions) on the routes that need them, or remove `/auth/register`.
+  [permissions](crates/smith-auth/docs/roles.md) on the routes that need them, or remove `/auth/register`.
 - Set your own `ADMIN_PASSWORD`, and with JWT your own `JWT_SECRET`.
 - Replace the mailer in `src/features/auth/mailer.rs`, which prints emails and their secret codes.
 - Serve over HTTPS, for example behind a reverse proxy. Then set `BEHIND_PROXY=true`, and with
@@ -110,9 +116,8 @@ When publishing, release `smith-auth` before `cargo-smith`, which depends on it.
 ## Roadmap
 
 - [ ] Changing the email
-- [ ] Two-factor login
-- [ ] Login with Google or GitHub
-- [ ] PostgreSQL and SQLite
+- [ ] PostgreSQL and SQLite, also for logins with Google and two-factor login
+- [ ] Routes for them in generated projects. In `smith-auth`, both work already
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 

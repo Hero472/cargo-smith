@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MemoryUsers` and `MemorySessions`, for tests and experiments.
 - `add feature --fields name:string,price:f64,notes:string?`.
 - `nullable`, to tell `null` apart from a missing field in update requests.
+- Guides for `smith-auth` in `crates/smith-auth/docs`, one page per topic. Their examples are compiled by the
+  tests.
 
 ### Changed
 
