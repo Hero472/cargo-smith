@@ -47,7 +47,7 @@ impl Accounts {
         Ok(Some(CurrentUser {
             session_id: Some(session.id),
             data: data.map_or(Value::Null, |data| json!({ CurrentUser::APP_DATA: data })),
-            ..user.into()
+            ..self.current_user(&user)
         }))
     }
 }

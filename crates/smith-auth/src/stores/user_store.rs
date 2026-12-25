@@ -14,6 +14,9 @@ pub trait UserStore: Send + Sync + 'static {
 
     async fn find_by_email(&self, email: &str) -> Result<Option<UserRecord>, StoreError>;
 
+    /// Finds all users with a role. Only used for super admins, so there are few.
+    async fn find_by_role(&self, role: &str) -> Result<Vec<UserRecord>, StoreError>;
+
     /// Stores a user, assigning the ID, `created_at` and `updated_at`.
     ///
     /// Must return [`StoreError::DuplicateUsername`] or

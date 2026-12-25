@@ -9,7 +9,7 @@ use crate::{Accounts, AuthError, SessionConfig};
 ///
 /// Looks the session and its user up on every request, so logging out and role
 /// changes take effect at once. On success the
-/// [`CurrentUser`](crate::CurrentUser) is stored for the role guards.
+/// [`CurrentUser`](crate::CurrentUser) is stored for handlers.
 ///
 /// Browsers attach cookies to requests from other sites too, so wrap the whole
 /// app in [`CrossOriginProtection`](crate::CrossOriginProtection) as well.
@@ -45,7 +45,7 @@ impl_gate_middleware!(SessionMiddleware);
 mod tests {
     use super::*;
     use crate::accounts::test_utils::{accounts, stored_user};
-    use crate::{RequireAdmin, RequireAuth};
+    use crate::{CurrentUser, Permission};
     use actix_web::{App, web};
 
     #[actix_web::test]
@@ -61,9 +61,14 @@ mod tests {
                     .wrap(SessionMiddleware::new(accounts.clone(), config.clone()))
                     .route(
                         "/me",
-                        web::get().to(|user: RequireAuth| async move { user.id.clone() }),
+                        web::get().to(|user: CurrentUser| async move { user.id }),
                     )
-                    .route("/admin", web::get().to(|_: RequireAdmin| async { "ok" })),
+                    .route(
+                        "/admin",
+                        web::get().to(|user: CurrentUser| async move {
+                            user.require(Permission::VIEW_USERS).map(|()| "ok")
+                        }),
+                    ),
             ),
         )
         .await;

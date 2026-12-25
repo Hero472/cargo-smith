@@ -16,7 +16,7 @@ const LARGE_BYTES: usize = 1000;
 ///
 /// ```
 /// use serde::{Deserialize, Serialize};
-/// use smith_auth::{AuthError, RequireAuth, TokenData, UserRecord};
+/// use smith_auth::{AuthError, CurrentUser, TokenData, UserRecord};
 ///
 /// #[derive(Serialize, Deserialize)]
 /// struct MyData {
@@ -35,8 +35,8 @@ const LARGE_BYTES: usize = 1000;
 ///     }
 /// }
 ///
-/// async fn invoices(guard: RequireAuth) -> Result<String, AuthError> {
-///     let my: MyData = guard.read_data()?;
+/// async fn invoices(user: CurrentUser) -> Result<String, AuthError> {
+///     let my: MyData = user.read_data()?;
 ///     Ok(format!("invoices of company {}", my.company_id))
 /// }
 /// ```

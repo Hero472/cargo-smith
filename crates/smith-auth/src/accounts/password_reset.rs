@@ -126,8 +126,8 @@ mod tests {
     use crate::accounts::messages::{RESEND_AFTER, limits};
     use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration};
     use crate::{
-        AccountsConfig, DefaultRoles, LoginLimits, MemorySessions, MemoryUsers,
-        MemoryVerifications, Verification,
+        AccountsConfig, LoginLimits, MemorySessions, MemoryUsers, MemoryVerifications, Role,
+        Verification,
     };
 
     const NEW: &str = "battery staple";
@@ -147,7 +147,7 @@ mod tests {
             Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config)
                 .with_email(MemoryVerifications::default(), inbox.clone());
         let ana = registration("ana", PASSWORD);
-        let user = accounts.create_user(ana, &DefaultRoles::User).await;
+        let user = accounts.as_system().create_user(ana, Role::USER).await;
         (accounts, inbox, user.unwrap())
     }
 
@@ -252,7 +252,11 @@ mod tests {
     #[actix_web::test]
     async fn blocked_users_stay_blocked() {
         let (accounts, inbox, user) = setup().await;
-        accounts.block(&user.id, None, None).await.unwrap();
+        accounts
+            .as_system()
+            .block(&user.id, None, None)
+            .await
+            .unwrap();
         let token = request(&accounts, &inbox, 1).await;
         accounts.reset_password(&token, NEW).await.unwrap();
         let login = accounts.login("ana", NEW, None).await;

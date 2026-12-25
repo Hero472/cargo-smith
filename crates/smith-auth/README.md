@@ -1,16 +1,19 @@
 # smith-auth
 
-User accounts, JWT or cookie-session login, and typed role guards for
+User accounts, JWT or cookie-session login, roles and permissions for
 [Actix Web](https://actix.rs). Works with any database.
 
 ```rust,no_run
 use actix_web::{App, HttpServer, web};
-use smith_auth::{Admin, AnyOf, AuthGuard, AuthService, JwtMiddleware, User};
+use smith_auth::{AuthError, AuthService, CurrentUser, JwtMiddleware, Permission, Role};
 
-type RequireStaff = AuthGuard<AnyOf<(Admin, User)>>;
+const EDIT_POSTS: Permission = Permission::new("edit_posts");
+/// Give it to users, and register it with `Accounts::with_roles`.
+pub const EDITOR: Role = Role::new("editor").can(&[EDIT_POSTS]);
 
-async fn dashboard(guard: RequireStaff) -> String {
-    format!("hello {}", guard.id)
+async fn edit_post(user: CurrentUser) -> Result<String, AuthError> {
+    user.require(EDIT_POSTS)?; // or answer 403
+    Ok(format!("edited by {}", user.id))
 }
 
 #[actix_web::main]
@@ -20,9 +23,9 @@ async fn main() -> std::io::Result<()> {
 
     HttpServer::new(move || {
         App::new().service(
-            web::scope("/staff")
+            web::scope("/posts")
                 .wrap(JwtMiddleware::new(auth.clone()))
-                .route("", web::get().to(dashboard)),
+                .route("", web::put().to(edit_post)),
         )
     })
     .bind(("127.0.0.1", 8080))?
@@ -68,11 +71,16 @@ async fn example(auth: AuthService) -> Result<(), smith_auth::AuthError> {
 - **Tokens:** 15 minutes of access, renewed with single-use refresh tokens. Using one twice ends
   that login.
 - **Your own data in tokens**, such as the company of a user: implement `TokenData`, set it with
-  `with_token_data`, and read it with `guard.read_data()`.
+  `with_token_data`, and read it with `user.read_data()`.
 - **Sessions:** a random cookie of which only the hash is stored. Wrap the app in
   `CrossOriginProtection` too, so other websites cannot use the cookie.
-- **Guards:** `RequireAuth`, `RequireAnyRole`, `RequireAdmin`, `RequireUser`, `RequireGuest`, or
-  your own roles with `define_custom_roles!`. They work the same for tokens and sessions.
+- **Roles:** super admin, admin and user, plus your own with the permissions you choose. Check them
+  with `user.require(...)`, or for a whole section with `RequirePermission`. They work the same for
+  tokens and sessions.
+- **Acting on others:** `accounts.acting_as(&user)` blocks, deletes, creates or promotes users, within
+  the limits of who asks. Nobody can promote themselves, and the last super admin stays. For what the
+  app does by itself, `accounts.as_system()` checks nothing.
+- **Sensitive actions:** `accounts.require_now(&user, ...)` asks the database instead of the token.
 - **Failed logins** are limited per account and IP address, in the memory of each process. Pass the
   address to `login`, or strangers can lock users out.
 - **Email verification** with a link or a code, and **password reset** with a link, after `with_email`. With `verified_email_required`,

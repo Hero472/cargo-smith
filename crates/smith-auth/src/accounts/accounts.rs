@@ -1,6 +1,5 @@
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use super::config::AccountsConfig;
 use super::limiter::{Limiter, LoginLimiter};
@@ -10,10 +9,11 @@ use super::registration::Registration;
 use super::token_data::{LoadJson, TokenData};
 use super::validation;
 use crate::auth::password;
+use crate::roles::RoleSet;
 use crate::stores::{
     NewUser, SessionStore, StoreError, UserChange, UserRecord, UserStore, VerificationStore,
 };
-use crate::{AuthError, CurrentUser, Role, RoleType};
+use crate::{AuthError, CurrentUser, Role};
 
 /// Registration, login and logout, on top of a [`UserStore`] and a [`SessionStore`].
 ///
@@ -27,6 +27,7 @@ pub struct Accounts {
     pub(super) inner: Arc<Inner>,
     pub(super) email: Option<Arc<EmailSender>>,
     pub(super) token_data: Option<Arc<dyn LoadJson>>,
+    pub(super) roles: RoleSet,
 }
 
 pub(super) struct Inner {
@@ -58,6 +59,7 @@ impl Accounts {
             }),
             email: None,
             token_data: None,
+            roles: RoleSet::new(&[]),
         }
     }
 
@@ -78,7 +80,7 @@ impl Accounts {
         self
     }
 
-    /// Registers a user with the `user` role. Call it from a request handler.
+    /// Registers a user with [`Role::USER`]. Call it from a request handler.
     ///
     /// After [`with_email`](Self::with_email), it also sends the message to verify
     /// the email, without waiting for it.
@@ -117,7 +119,7 @@ impl Accounts {
 
         let email = registration.email.clone();
         let hide_taken = self.inner.config.verified_email_required && self.email.is_some();
-        match (self.store(registration, Role::USER.as_str()).await, email) {
+        match (self.store(registration, Role::USER).await, email) {
             (Err(AuthError::EmailTaken), Some(email)) if hide_taken => {
                 self.tell_owner_in_background(email);
                 Ok(None)
@@ -130,26 +132,13 @@ impl Accounts {
         }
     }
 
-    /// Creates a user with a chosen role, for example from an administration page.
-    /// Either the username or the email can be left out, and no message is sent.
-    ///
-    /// Never take the role from an unprivileged request.
-    pub async fn create_user(
-        &self,
-        registration: Registration,
-        role: &impl RoleType,
-    ) -> Result<UserRecord, AuthError> {
-        let registration = self.validate(registration)?;
-        self.store(registration, role.as_str()).await
-    }
-
     /// Counts a request that anyone can make, without being logged in.
     pub(super) fn limit_requests(&self, ip: Option<IpAddr>) -> Result<(), AuthError> {
         let limit = self.inner.config.request_limits.per_ip;
         self.inner.requests.attempt_ip(ip, limit)
     }
 
-    fn validate(&self, registration: Registration) -> Result<Registration, AuthError> {
+    pub(super) fn validate(&self, registration: Registration) -> Result<Registration, AuthError> {
         let username = registration.username.as_deref();
         let username = username.map(validation::normalize);
         let email = registration.email.as_deref().map(validation::normalize);
@@ -171,13 +160,17 @@ impl Accounts {
         })
     }
 
-    async fn store(&self, valid: Registration, role: &str) -> Result<UserRecord, AuthError> {
+    pub(super) async fn store(
+        &self,
+        valid: Registration,
+        role: Role,
+    ) -> Result<UserRecord, AuthError> {
         let user = NewUser {
             username: valid.username,
             email: valid.email,
             email_verified_at: None,
             password_hash: Some(password::hash_async(&valid.password).await?),
-            role: role.to_string(),
+            role: role.as_str().to_string(),
         };
         self.inner.users.create(user).await.map_err(|e| match e {
             StoreError::DuplicateUsername => AuthError::UsernameTaken,
@@ -324,44 +317,6 @@ impl Accounts {
         })
     }
 
-    /// Blocks a user and ends all their logins. Returns `false` if there is no such user.
-    ///
-    /// The block ends at `until`, or stays until [`unblock`](Self::unblock) if that
-    /// is `None`. The reason is stored for administrators and not shown to the user.
-    pub async fn block(
-        &self,
-        user_id: &str,
-        until: Option<SystemTime>,
-        reason: Option<&str>,
-    ) -> Result<bool, AuthError> {
-        let change = UserChange::Block {
-            at: SystemTime::now(),
-            until,
-            reason: reason.map(str::to_string),
-        };
-        let found = self.inner.users.update(user_id, change).await?;
-        self.logout_everywhere(user_id).await?;
-        Ok(found)
-    }
-
-    /// Lets a blocked user log in again. Returns `false` if there is no such user.
-    pub async fn unblock(&self, user_id: &str) -> Result<bool, AuthError> {
-        let change = UserChange::Unblock;
-        Ok(self.inner.users.update(user_id, change).await?)
-    }
-
-    /// Deletes a user and ends all their logins. Returns `false` if there is no such user.
-    ///
-    /// Your own data about the user is not touched.
-    pub async fn delete_user(&self, user_id: &str) -> Result<bool, AuthError> {
-        let found = self.inner.users.delete(user_id).await?;
-        if let Some(email) = &self.email {
-            email.verifications.delete_for_user(user_id).await?;
-        }
-        self.logout_everywhere(user_id).await?;
-        Ok(found)
-    }
-
     /// Ends the login that `user` is using.
     ///
     /// Cookie sessions stop working at once. For JWTs, refreshing stops, but an
@@ -381,12 +336,12 @@ impl Accounts {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use super::*;
     use crate::accounts::test_utils::{PASSWORD, accounts, registration, stored_user};
     use crate::generate_secret;
-    use crate::{AuthService, DefaultRoles, LoginLimits, MemorySessions, MemoryUsers};
+    use crate::{AuthService, LoginLimits, MemorySessions, MemoryUsers};
 
     #[actix_web::test]
     async fn registers_and_logs_in() {
@@ -453,7 +408,10 @@ mod tests {
             ..registration("ana", PASSWORD)
         };
         assert!(accounts.register(no_email.clone(), None).await.is_err());
-        let admin = accounts.create_user(no_email, &DefaultRoles::Admin).await;
+        let admin = accounts
+            .as_system()
+            .create_user(no_email, Role::ADMIN)
+            .await;
         assert_eq!(admin.unwrap().role, "admin");
     }
 
@@ -495,7 +453,7 @@ mod tests {
             ..without_username("eva")
         };
         assert!(accounts.register(neither.clone(), None).await.is_err());
-        let created = accounts.create_user(neither, &DefaultRoles::User).await;
+        let created = accounts.as_system().create_user(neither, Role::USER).await;
         assert!(created.is_err());
     }
 
@@ -555,7 +513,13 @@ mod tests {
         let cookie = accounts.start_session(&user, ttl).await.unwrap();
         let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
 
-        assert!(accounts.block(&user.id, None, Some("spam")).await.unwrap());
+        assert!(
+            accounts
+                .as_system()
+                .block(&user.id, None, Some("spam"))
+                .await
+                .unwrap()
+        );
         assert!(accounts.session_user(&cookie).await.unwrap().is_none());
         let refreshed = accounts.refresh_tokens(&auth, &tokens.refresh_token).await;
         assert!(refreshed.is_err());
@@ -577,9 +541,15 @@ mod tests {
             Err(AuthError::Blocked)
         ));
 
-        assert!(accounts.unblock(&user.id).await.unwrap());
+        assert!(accounts.as_system().unblock(&user.id).await.unwrap());
         assert!(accounts.login("ana", PASSWORD, None).await.is_ok());
-        assert!(!accounts.block("nobody", None, None).await.unwrap());
+        assert!(
+            !accounts
+                .as_system()
+                .block("nobody", None, None)
+                .await
+                .unwrap()
+        );
     }
 
     #[actix_web::test]
@@ -587,7 +557,11 @@ mod tests {
         let accounts = accounts();
         let user = stored_user(&accounts).await;
         let blocked = async |until| {
-            accounts.block(&user.id, Some(until), None).await.unwrap();
+            accounts
+                .as_system()
+                .block(&user.id, Some(until), None)
+                .await
+                .unwrap();
             let user = accounts.find_user("ana").await.unwrap().unwrap();
             user.is_blocked()
         };
@@ -602,10 +576,10 @@ mod tests {
         let user = stored_user(&accounts).await;
         let ttl = Duration::from_secs(60);
         let cookie = accounts.start_session(&user, ttl).await.unwrap();
-        assert!(accounts.delete_user(&user.id).await.unwrap());
+        assert!(accounts.as_system().delete_user(&user.id).await.unwrap());
         assert!(accounts.session_user(&cookie).await.unwrap().is_none());
         assert!(accounts.find_user("ana").await.unwrap().is_none());
-        assert!(!accounts.delete_user(&user.id).await.unwrap());
+        assert!(!accounts.as_system().delete_user(&user.id).await.unwrap());
     }
 
     #[actix_web::test]

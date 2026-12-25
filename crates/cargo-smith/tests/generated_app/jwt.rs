@@ -26,8 +26,7 @@ pub fn check(app: &Server, admin_password: &str) {
     let (access, refresh) = login("correct horse");
     app.check_crud("/users", &access);
     app.check_crud("/user-profile", &access);
-    let (_, body) = app.call("GET", "/auth/me", &access, Value::Null);
-    assert_eq!(body["data"]["username"], "ana");
+    accounts::check_role(app, &access);
     assert_eq!(
         app.call("GET", "/users", &bearer(&refresh), Value::Null).0,
         401

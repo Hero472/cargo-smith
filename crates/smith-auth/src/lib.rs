@@ -1,4 +1,4 @@
-//! Users, JWT or cookie-session logins, and typed role guards for Actix Web.
+//! Users, JWT or cookie-session logins, roles and permissions for Actix Web.
 //!
 //! * [`AuthService`] signs and verifies tokens, hashes passwords and encrypts data.
 //! * [`Accounts`] registers users, logs them in and out, and limits failed logins.
@@ -6,23 +6,29 @@
 //! * [`TokenData`] adds your own data to tokens, such as the company of a user.
 //! * [`JwtMiddleware`] or [`SessionMiddleware`] authenticates requests and
 //!   provides the [`CurrentUser`]. With sessions, also use [`CrossOriginProtection`].
-//! * [`AuthGuard`] and its aliases ([`RequireAdmin`], [`RequireAuth`], ...) check
-//!   roles in handler signatures.
+//! * [`Role`] and [`Permission`] say who may do what. Check them with
+//!   [`CurrentUser::require`], or for a whole section with [`RequirePermission`].
+//! * [`Accounts::acting_as`] lets some users block, delete or promote others, without
+//!   giving them more power than they have.
 //!
 //! ```
 //! use actix_web::{App, web};
-//! use smith_auth::{AuthService, JwtMiddleware, RequireAdmin, generate_secret};
+//! use smith_auth::{AuthError, AuthService, CurrentUser, JwtMiddleware, Permission};
+//! use smith_auth::generate_secret;
 //!
-//! async fn admin(guard: RequireAdmin) -> String {
-//!     format!("hello {}", guard.id)
+//! const EDIT_POSTS: Permission = Permission::new("edit_posts");
+//!
+//! async fn edit_post(user: CurrentUser) -> Result<String, AuthError> {
+//!     user.require(EDIT_POSTS)?;
+//!     Ok(format!("edited by {}", user.id))
 //! }
 //!
 //! # fn main() -> Result<(), smith_auth::AuthError> {
 //! let auth = AuthService::new(generate_secret())?;
 //! let app = App::new().service(
-//!     web::scope("/admin")
+//!     web::scope("/posts")
 //!         .wrap(JwtMiddleware::new(auth))
-//!         .route("", web::get().to(admin)),
+//!         .route("", web::put().to(edit_post)),
 //! );
 //! # let _ = app;
 //! # Ok(())
@@ -32,10 +38,13 @@
 pub mod accounts;
 pub mod auth;
 pub mod common;
+pub mod roles;
 pub mod stores;
 
 // Accounts
 pub use accounts::Accounts;
+pub use accounts::acting_as::ActingAs;
+pub use accounts::as_system::AsSystem;
 pub use accounts::config::AccountsConfig;
 pub use accounts::cookie::SessionConfig;
 pub use accounts::limiter::{LoginLimits, RequestLimits, client_ip};
@@ -56,15 +65,14 @@ pub use stores::{SessionStore, UserStore, VerificationStore};
 // Middleware
 pub use common::middleware::cross_origin::CrossOriginProtection;
 pub use common::middleware::jwt::JwtMiddleware;
+pub use common::middleware::permission::RequirePermission;
 pub use common::middleware::session::SessionMiddleware;
 
 // Errors
 pub use common::errors::AuthError;
 
-// Guards & Roles
-pub use common::guards::{AnyOf, AuthGuard, Authenticated, HasRole};
-pub use common::guards::{RequireAdmin, RequireAnyRole, RequireAuth, RequireGuest, RequireUser};
-pub use common::roles::{Admin, DefaultRoles, Guest, RequiredRole, Role, RoleType, User};
+// Roles
+pub use roles::{Permission, Role};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

@@ -3,6 +3,7 @@
 mod controller;
 pub mod mailer;
 pub mod model;
+pub mod roles;
 mod routes;
 pub mod service;
 

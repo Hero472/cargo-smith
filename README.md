@@ -76,7 +76,7 @@ my-api/
 | Crate | Contents |
 |---|---|
 | [`cargo-smith`](crates/cargo-smith) | The CLI, plus the library generated apps use: responses, errors, validation, pagination, MongoDB repository |
-| [`smith-auth`](crates/smith-auth) | Accounts, JWT and session login, and role guards. Usable in any Actix Web app, with any database |
+| [`smith-auth`](crates/smith-auth) | Accounts, JWT and session login, roles and permissions. Usable in any Actix Web app, with any database |
 
 See the [tutorial](TUTORIAL.md) for a walkthrough and the [documentation](DOCUMENTATION.md)
 for the library.
@@ -84,7 +84,7 @@ for the library.
 ## Before going to production
 
 - Anyone can register, and every logged-in user can use every feature. Put
-  [role guards](DOCUMENTATION.md#role-guards) on the routes that need them, or remove `/auth/register`.
+  [permissions](DOCUMENTATION.md#roles-and-permissions) on the routes that need them, or remove `/auth/register`.
 - Set your own `ADMIN_PASSWORD`, and with JWT your own `JWT_SECRET`.
 - Replace the mailer in `src/features/auth/mailer.rs`, which prints emails and their secret codes.
 - Serve over HTTPS, for example behind a reverse proxy. Then set `BEHIND_PROXY=true`, and with

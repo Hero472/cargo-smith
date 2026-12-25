@@ -4,7 +4,7 @@ use actix_web::{
 };
 use thiserror::Error;
 
-use crate::{MailError, StoreError};
+use crate::{MailError, Permission, StoreError};
 
 /// Errors produced by authentication and authorization.
 ///
@@ -52,6 +52,12 @@ pub enum AuthError {
     Store(#[from] StoreError),
     #[error("{0}")]
     Internal(String),
+}
+
+impl AuthError {
+    pub(crate) fn missing(permission: Permission) -> Self {
+        Self::Forbidden(format!("requires the permission `{}`", permission.as_str()))
+    }
 }
 
 impl ResponseError for AuthError {

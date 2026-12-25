@@ -103,7 +103,7 @@ invoices.all_owners().find_all().await?;       // everything, for example for ad
 - `of(...)` has everything `Repository` has. Items of other owners seem not to exist, so asking for
   one should end in a 404.
 - New items get that owner whatever they contain, and `update` cannot change it.
-- Take the ID from `guard.id` or from [your data in the token](#your-own-data-in-tokens), never from
+- Take the ID from `user.id` or from [your data in the token](#your-own-data-in-tokens), never from
   the request. `of(...)` cannot tell where it came from.
 - Queries through `all_owners()`, including the driver's `collection()`, are not limited.
 - The field holds the ID as a string. With many items, create an index on it.
@@ -149,14 +149,15 @@ let registration = Registration {
     email: Some("ana@example.com".into()),
     password: "correct horse".into(),
 };
-accounts.register(registration, client_ip(&req, false)).await?; // always the `user` role
+accounts.register(registration, client_ip(&req, false)).await?; // always `Role::USER`
 let user = accounts.login("ana", "correct horse", client_ip(&req, false)).await?;
 accounts.change_password(&user.id, "correct horse", "battery staple").await?;
 accounts.logout_everywhere(&user.id).await?;
 
-accounts.block(&user.id, None, Some("spam")).await?; // or Some(date) instead of None
-accounts.unblock(&user.id).await?;
-accounts.delete_user(&user.id).await?;
+let system = accounts.as_system(); // checks nothing, see below
+system.block(&user.id, None, Some("spam")).await?; // or Some(date) instead of None
+system.unblock(&user.id).await?;
+system.delete_user(&user.id).await?;
 ```
 
 - MongoDB keeps them in `auth_users` and `auth_sessions`. For another database, implement
@@ -165,9 +166,12 @@ accounts.delete_user(&user.id).await?;
   without usernames, see [below](#users-without-a-username). Usernames are 3 to
   64 ASCII letters, digits or `. _ - +`. Passwords have at least 8 characters and at most 72 bytes.
 - Do not trust an email until `email_verified_at` is set. See [email verification](#email-verification).
+- `as_system()` is for the app itself. When someone asks for an action on another user, use
+  [`acting_as`](#acting-on-other-users).
 - Blocking or deleting a user ends their logins. A JWT access token still works until it expires.
-- `create_user` also takes a role. Generated projects use it to create the first admin from
-  `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+- `as_system().create_user` also takes a role. `create_first_admin` creates a super admin if there is none.
+  Generated projects call it with `ADMIN_USERNAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`. See
+  [roles](#roles-and-permissions).
 - Changing a password ends all logins of that user.
 - After 10 failed logins for an account from one IP address, or 50 for any accounts, `login` answers
   429 to that address until 15 minutes have passed since the first. Pass the address, or strangers
@@ -198,7 +202,7 @@ Generated projects have these routes:
 
 With `username_required: false` in `AccountsConfig`, or `USERNAME_REQUIRED=false` in a generated
 project, users can register with only an email. `email_required: false` does the opposite. Everyone
-needs at least one of them. `guard.username` is an `Option` for this reason.
+needs at least one of them. `user.username` is an `Option` for this reason.
 
 `accounts.change_username(&user.id, Some("ana"))` sets a username later, and `None` removes it. The old
 one is free for others at once, so refer to users by their ID.
@@ -284,8 +288,7 @@ used again, it may have been stolen, and that login ends. Clients must store the
 If the reply got lost, they can retry with the previous one for 30 seconds. Logging out stops refreshing, while an access token
 already issued works until it expires.
 
-Without a user store, `auth.token_pair(...)`, `auth.guest_token_pair(...)` and `auth.refresh(...)`
-issue stateless tokens. Those cannot be revoked.
+Without a user store, `auth.token_pair(...)` and `auth.refresh(...)` issue stateless tokens. Those cannot be revoked.
 
 `JwtMiddleware` answers 401 unless the request has a valid access token in
 `Authorization: Bearer <token>`. WebSocket upgrades may use `?token=` instead. Wrap the scope to
@@ -303,7 +306,7 @@ web::scope("/api").wrap(JwtMiddleware::new(auth.clone()))
   "iat": 1700000000,
   "exp": 1700000900,
   "token_type": "access",
-  "data": { "username": "ana", "role": "admin" }
+  "data": { "username": "ana", "role": "editor", "permissions": ["edit_posts"] }
 }
 ```
 
@@ -333,8 +336,8 @@ impl TokenData for Companies {
 
 let accounts = accounts.with_token_data(companies);
 
-async fn invoices(guard: RequireAuth) -> Result<impl Responder, AppError> {
-    let my: MyData = guard.read_data()?;
+async fn invoices(user: CurrentUser) -> Result<impl Responder, AppError> {
+    let my: MyData = user.read_data()?;
     // ...
 }
 ```
@@ -344,44 +347,94 @@ async fn invoices(guard: RequireAuth) -> Result<impl Responder, AppError> {
   must be exact.
 - An error from `load` ends the login or the refresh. Return a default if users may lack the data.
 - Clients can read it but not change it. Keep it small, because it is sent with every request.
-- It is in `data.app` of the access token, apart from the username and role.
+- It is in `data.app` of the access token, apart from the username, role and permissions.
 - If it does not fit your type, for example after adding a field, `read_data` answers 401 and the
   client gets a current token by refreshing.
 - With cookie sessions, `load` runs on every request, so the data is always current.
 - Stateless tokens from `token_pair` do not have it.
 
-### Role guards
+### Roles and permissions
 
-Guards are handler parameters, and need `JwtMiddleware` or `SessionMiddleware` on the route. They answer 403 when the
-role does not match.
+Every user has one role. A role has permissions, and handlers ask for a permission. Changing what
+editors can do then means changing one list, and no handlers.
 
-| Guard | Accepts |
+| Role | |
 |---|---|
-| `RequireAuth` | Anyone logged in |
-| `RequireAnyRole` | Anyone with a role |
-| `RequireAdmin`, `RequireUser`, `RequireGuest` | That role |
-| `AuthGuard<AnyOf<(Admin, User)>>` | Any of the listed roles |
+| `Role::SUPER_ADMIN` | Can do everything. The last one cannot be removed or blocked |
+| `Role::ADMIN` | Can do everything, except to admins and super admins |
+| Your own roles | What you allow |
+| `Role::USER` | Every new account. No permissions |
 
-A guard gives access to the `CurrentUser`: `guard.id`, `guard.username`, `guard.role`,
-`guard.is_admin()` and `guard.has_role(...)`. It is the same for tokens and sessions.
-
-### Custom roles
+Define your own as constants. Generated projects have `src/features/auth/roles.rs` for them:
 
 ```rust
-use cargo_smith::{create_auth_aliases, define_custom_roles};
+const EDIT_POSTS: Permission = Permission::new("edit_posts");
+const DEPLOY: Permission = Permission::new("deploy");
 
-define_custom_roles! {
-    AppRoles {
-        Editor => EditorRole,
-        Viewer => ViewerRole,
-    }
-}
+const EDITOR: Role = Role::new("editor").can(&[EDIT_POSTS, Permission::BLOCK_USERS]);
+const DEVELOPER: Role = Role::new("developer").can(&[DEPLOY]);
 
-create_auth_aliases! { EditorRole => RequireEditor }
+let accounts = accounts.with_roles(&[EDITOR, DEVELOPER]); // once, at startup
 ```
 
-This defines the enum `AppRoles`, which you pass to `create_user` or `token_pair`, and the guard `RequireEditor`.
-Stored role names are the lowercase variant names, such as `editor`.
+In a handler, take the `CurrentUser`. It answers 401 without a login, and `require` answers 403:
+
+```rust
+async fn edit_post(user: CurrentUser) -> Result<impl Responder, AppError> {
+    user.require(EDIT_POSTS)?;
+    // user.id, user.username, user.role, user.can(DEPLOY)
+}
+```
+
+For a whole section, so that no handler can forget it. The login goes last:
+
+```rust
+web::scope("/admin")
+    .wrap(RequirePermission::new(Permission::VIEW_USERS))
+    .wrap(JwtMiddleware::new(auth.clone()))
+```
+
+- Admins have every permission. One that you give to no role is only for them.
+- The database and tokens hold the names of roles and permissions, so do not rename one in use.
+- With JWTs, a changed role or permission applies from the next refresh, after 15 minutes at most.
+  With cookie sessions it applies at once.
+- Where 15 minutes is too long, such as for payments, use
+  `accounts.require_now(&user, REFUND).await?`. It asks the database, and also stops users who were
+  blocked or logged out in the meantime.
+- `/auth/me` answers with the `permissions` too, so a frontend knows which buttons to show. The list
+  is empty for admins.
+
+### Acting on other users
+
+`acting_as` lets some users block, delete, create or promote others:
+
+```rust
+let editor = accounts.acting_as(&user);
+editor.block(&other_id, None, Some("spam")).await?;
+editor.change_role(&other_id, accounts.find_role(&body.role)?).await?;
+```
+
+1. They need the permission: `BLOCK_USERS`, `DELETE_USERS`, `CREATE_USERS` or `CHANGE_ROLES`.
+2. They need power over the other user. Your own roles have it over `USER` only, so an editor cannot
+   block a developer or another editor.
+3. Nobody can give a role with permissions that they lack.
+
+To put a role above others, name them:
+
+```rust
+const TEAM_LEAD: Role = Role::new("team_lead")
+    .can(&[EDIT_POSTS, DEPLOY, Permission::BLOCK_USERS, Permission::CHANGE_ROLES])
+    .manages(&[EDITOR, DEVELOPER]);
+```
+
+Their login and role are checked in the database each time, so the token of someone who was demoted,
+blocked or logged out has no power.
+
+`accounts.as_system()` has the same functions **without any check** of who asks. It is for what the
+app does by itself, such as a scheduled job, and for users who delete their own account. Never use it
+because someone asked for something about another user.
+
+`VIEW_USERS` is for your own pages. Nothing in the crate checks it.
 
 ## Request logging
 

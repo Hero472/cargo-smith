@@ -120,6 +120,13 @@ async fn stores_users_and_logins() {
     let found = find().await;
     assert_eq!(found.password_hash.as_deref(), Some("new"));
     assert_eq!(found.role, "admin");
+    let ids = async |role| -> Vec<String> {
+        let found = users.find_by_role(role).await.unwrap();
+        found.into_iter().map(|user| user.id).collect()
+    };
+    assert_eq!(ids("admin").await, std::slice::from_ref(&user.id));
+    assert_eq!(ids("user").await.len(), 4);
+    assert!(ids("nobody").await.is_empty());
     assert_eq!(found.username.as_deref(), Some("anita"));
     assert!(found.email_verified_at.is_some() && found.blocked_at.is_some());
     assert_eq!(found.blocked_reason.as_deref(), Some("spam"));

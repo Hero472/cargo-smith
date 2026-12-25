@@ -2,7 +2,7 @@ use std::net::IpAddr;
 
 use actix_web::{HttpRequest, HttpResponse, Responder, web};
 use cargo_smith::{
-    Accounts, ApiResponse, AppError, Config, CurrentUser, Registration, RequireAuth, SessionConfig,
+    Accounts, ApiResponse, AppError, Config, CurrentUser, Registration, SessionConfig,
     ValidatedJson, client_ip,
 };
 
@@ -91,42 +91,42 @@ pub async fn login(
     let token = accounts.start_session(&user, session.ttl).await?;
     Ok(HttpResponse::Ok()
         .cookie(session.cookie(token))
-        .json(ApiResponse::ok("login successful", CurrentUser::from(user))))
+        .json(ApiResponse::ok("login successful", accounts.current_user(&user))))
 }
 
-pub async fn me(guard: RequireAuth) -> impl Responder {
-    ApiResponse::ok("current user", guard.user.clone())
+pub async fn me(user: CurrentUser) -> impl Responder {
+    ApiResponse::ok("current user", user)
 }
 
 /// Logs the user out everywhere, so they have to log in again.
 pub async fn change_password(
-    guard: RequireAuth,
+    user: CurrentUser,
     accounts: web::Data<Accounts>,
     session: web::Data<SessionConfig>,
     body: ValidatedJson<ChangePassword>,
 ) -> Result<impl Responder, AppError> {
     let body = body.into_inner();
     accounts
-        .change_password(&guard.id, &body.current_password, &body.new_password)
+        .change_password(&user.id, &body.current_password, &body.new_password)
         .await?;
     Ok(logged_out(&session))
 }
 
 pub async fn logout(
-    guard: RequireAuth,
+    user: CurrentUser,
     accounts: web::Data<Accounts>,
     session: web::Data<SessionConfig>,
 ) -> Result<impl Responder, AppError> {
-    accounts.logout(&guard).await?;
+    accounts.logout(&user).await?;
     Ok(logged_out(&session))
 }
 
 pub async fn logout_all(
-    guard: RequireAuth,
+    user: CurrentUser,
     accounts: web::Data<Accounts>,
     session: web::Data<SessionConfig>,
 ) -> Result<impl Responder, AppError> {
-    accounts.logout_everywhere(&guard.id).await?;
+    accounts.logout_everywhere(&user.id).await?;
     Ok(logged_out(&session))
 }
 

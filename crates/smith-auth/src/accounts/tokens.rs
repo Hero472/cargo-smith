@@ -28,7 +28,8 @@ impl Accounts {
         };
         let data = self.load_token_data(user).await?;
         data.iter().for_each(warn_if_large);
-        let pair = auth.session_pair(user, data, &session, &self.inner.config)?;
+        let pair =
+            auth.session_pair(&self.current_user(user), data, &session, &self.inner.config)?;
         self.inner.sessions.create(session).await?;
         Ok(pair)
     }
@@ -70,7 +71,12 @@ impl Accounts {
             return Err(REJECTED);
         };
         if rotated || is_retry(&session, &used) {
-            return auth.session_pair(&user, data, &session, &self.inner.config);
+            return auth.session_pair(
+                &self.current_user(&user),
+                data,
+                &session,
+                &self.inner.config,
+            );
         }
         tracing::warn!(user_id = %user.id, "refresh token used twice, ending that login");
         sessions.delete(&id).await?;
@@ -89,7 +95,7 @@ fn is_retry(session: &Session, used: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::DefaultRoles;
+    use crate::Role;
     use crate::accounts::test_utils::{accounts, stored_user};
 
     fn jwt() -> AuthService {
@@ -112,7 +118,7 @@ mod tests {
 
         // These tokens must not get around the check through the stateless API.
         assert!(auth.refresh(&other_device.refresh_token).is_err());
-        let stateless = auth.token_pair(&user.id, "ana", &DefaultRoles::User);
+        let stateless = auth.token_pair(&user.id, "ana", Role::USER);
         assert!(refresh(&stateless.unwrap().refresh_token).await.is_err());
     }
 

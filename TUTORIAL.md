@@ -1,6 +1,6 @@
 # Tutorial: an API with login and role checks
 
-You will create a project, add a feature with its own fields, and restrict a route to admins.
+You will create a project, add a feature with its own fields, and restrict a route.
 
 You need Rust 1.88+, and MongoDB on port 27017:
 
@@ -104,33 +104,40 @@ if let Some(value) = data.notes {
 A new field that is not optional needs `#[serde(default)]` in `Products`. Otherwise products saved
 before the change can no longer be read.
 
-## 4. Restrict a route by role
+## 4. Restrict a route
 
-Take a guard as a handler parameter. In `src/features/products/controller.rs`:
+Say who may delete products. In `src/features/auth/roles.rs`:
 
 ```rust
-use cargo_smith::RequireAdmin;
+use cargo_smith::{Permission, Role};
+
+pub const DELETE_PRODUCTS: Permission = Permission::new("delete_products");
+pub const SELLER: Role = Role::new("seller").can(&[DELETE_PRODUCTS]);
+
+pub const ROLES: &[Role] = &[SELLER];
+```
+
+And ask for that permission in `src/features/products/controller.rs`:
+
+```rust
+use cargo_smith::CurrentUser;
+
+use crate::features::auth::roles::DELETE_PRODUCTS;
 
 pub async fn delete(
-    _guard: RequireAdmin,
+    user: CurrentUser,
     repo: Repo,
     id: web::Path<String>,
 ) -> Result<impl Responder, AppError> {
+    user.require(DELETE_PRODUCTS)?;
     // unchanged
 }
 ```
 
-Ana now gets a 403. The admin can delete: log in as `admin` with `ADMIN_PASSWORD` from `.env`.
+Ana now gets a 403. Sellers and admins can delete: log in as `admin` with `ADMIN_PASSWORD` from `.env`.
 
-To read who is calling, name the guard:
-
-```rust
-use cargo_smith::RequireAuth;
-
-pub async fn hello(guard: RequireAuth) -> impl Responder {
-    ApiResponse::ok("hello", guard.username.clone())
-}
-```
+`CurrentUser` also tells who is calling, with `user.id` and `user.username`. To let an admin make Ana
+a seller, see [acting on other users](DOCUMENTATION.md#acting-on-other-users).
 
 ## 5. Use a cookie instead
 

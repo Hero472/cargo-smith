@@ -11,7 +11,7 @@ use crate::database::{DbError, QueryFields, Repository};
 ///
 /// ```no_run
 /// # use serde::{Deserialize, Serialize};
-/// use cargo_smith::{Db, DbError, Repository, RequireAuth};
+/// use cargo_smith::{Db, DbError, Repository, CurrentUser};
 ///
 /// #[derive(Serialize, Deserialize)]
 /// struct Post {
@@ -21,9 +21,9 @@ use crate::database::{DbError, QueryFields, Repository};
 ///     text: String,
 /// }
 ///
-/// # async fn example(db: Db, guard: RequireAuth) -> Result<(), DbError> {
+/// # async fn example(db: Db, user: CurrentUser) -> Result<(), DbError> {
 /// let posts = db.collection::<Post>("posts").owned_by("author_id");
-/// let mine = posts.of(&guard.id).find_all().await?;
+/// let mine = posts.of(&user.id).find_all().await?;
 /// # Ok(())
 /// # }
 /// ```
