@@ -2,7 +2,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,9 +10,21 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 pub struct Server {
+    binary: PathBuf,
+    project: PathBuf,
     process: Child,
     port: u16,
     output: Arc<Mutex<Vec<String>>>,
+}
+
+fn app_command(binary: &Path, project: &Path, port: u16) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .current_dir(project)
+        .env("PORT", port.to_string())
+        .env("DATABASE_URL", crate::mongodb_url())
+        .env("DATABASE_NAME", format!("smith_e2e_{port}"));
+    command
 }
 
 impl Drop for Server {
@@ -41,11 +53,7 @@ impl Server {
             .and_then(|l| l.local_addr())
             .unwrap()
             .port();
-        let mut process = Command::new(binary)
-            .current_dir(project)
-            .env("PORT", port.to_string())
-            .env("DATABASE_URL", crate::mongodb_url())
-            .env("DATABASE_NAME", format!("smith_e2e_{port}"))
+        let mut process = app_command(binary, project, port)
             .env("BEHIND_PROXY", "true")
             .env("USERNAME_REQUIRED", "false")
             .env("ALLOWED_ORIGINS", "http://web.test")
@@ -63,6 +71,8 @@ impl Server {
             }
         });
         let server = Self {
+            binary: binary.into(),
+            project: project.into(),
             process,
             port,
             output,
@@ -74,6 +84,12 @@ impl Server {
             std::thread::sleep(Duration::from_millis(100));
         }
         panic!("{} did not start", binary.display());
+    }
+
+    /// Runs the app with arguments, on the same database. Returns whether it succeeded.
+    pub fn command(&self, args: &[&str]) -> bool {
+        let mut command = app_command(&self.binary, &self.project, self.port);
+        command.args(args).status().unwrap().success()
     }
 
     /// Sends a request and returns the raw response head, status and JSON body.

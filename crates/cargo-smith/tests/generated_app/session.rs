@@ -3,8 +3,8 @@ use serde_json::{Value, json};
 use crate::accounts::{self, login_body};
 use crate::server::Server;
 
-pub fn check(app: &Server, admin_password: &str) {
-    accounts::check(app, admin_password);
+pub fn check(app: &Server) {
+    accounts::check(app);
     let login = || {
         let body = login_body("ana", "correct horse");
         let (head, status, _) = app.send("POST", "/auth/login", "", body);

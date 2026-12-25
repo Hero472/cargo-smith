@@ -12,7 +12,7 @@ fn bearer(token: &Value) -> String {
 }
 
 pub fn check(app: &Server, project: &Path) {
-    accounts::check(app, &setting(project, "ADMIN_PASSWORD"));
+    accounts::check(app);
     let login = |password: &str| {
         let (status, body) = app.call("POST", "/auth/login", "", login_body("ana", password));
         assert_eq!(status, 200, "{body}");

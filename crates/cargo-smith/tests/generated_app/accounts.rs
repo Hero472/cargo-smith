@@ -7,7 +7,7 @@ pub fn login_body(username: &str, password: &str) -> Value {
 }
 
 /// Registration and login rules, the same for both kinds of login.
-pub fn check(app: &Server, admin_password: &str) {
+pub fn check(app: &Server) {
     assert_eq!(app.call("GET", "/health", "", Value::Null).0, 200);
     for path in ["/users", "/auth/me"] {
         assert_eq!(app.call("GET", path, "", Value::Null).0, 401);
@@ -27,7 +27,6 @@ pub fn check(app: &Server, admin_password: &str) {
     let taken = register("other", "ana@x.test", "correct horse");
     assert_eq!(taken, (201, registered));
     app.wait_for_output("Hi ana, someone tried to register");
-    assert_eq!(register("admin", "admin@x.test", "correct horse").0, 409);
     assert_eq!(register("bob", "bob@x.test", "short").0, 400);
     assert_eq!(register("bob", "not an email", "correct horse").0, 400);
     // The link and the code arrive by email, and work once.
@@ -112,13 +111,22 @@ pub fn check(app: &Server, admin_password: &str) {
     let (status, body) = login("ana@x.test");
     assert_eq!(status, 200, "{body}");
 
-    let (status, body) = app.call(
-        "POST",
-        "/auth/login",
-        "",
-        login_body("admin", admin_password),
-    );
+    // Registered like everyone, and then made an admin on the server. Ana stays a user.
+    assert!(!app.command(&["make-admin", "nobody"]));
+    assert!(!app.command(&["make-admin"]));
+    assert!(app.command(&["make-admin", "bob"]));
+    let bob = login_body("bob", "battery staple");
+    let (head, status, body) = app.send("POST", "/auth/login", "", bob);
     assert_eq!(status, 200, "{body}");
+    let credentials = match body["data"]["access_token"].as_str() {
+        Some(token) => format!("Authorization: Bearer {token}\r\n"),
+        None => {
+            let cookie = head.lines().find_map(|l| l.strip_prefix("set-cookie: "));
+            format!("Cookie: {}\r\n", cookie.unwrap().split(';').next().unwrap())
+        }
+    };
+    let (_, body) = app.call("GET", "/auth/me", &credentials, Value::Null);
+    assert_eq!(body["data"]["role"], "super_admin");
 }
 
 /// Ana chose the role "admin" when registering, which must have had no effect.

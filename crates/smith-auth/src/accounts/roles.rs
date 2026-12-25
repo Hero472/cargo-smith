@@ -5,7 +5,7 @@ use std::time::SystemTime;
 use super::Accounts;
 use crate::roles::RoleSet;
 use crate::stores::{Session, UserChange, UserRecord};
-use crate::{AuthError, CurrentUser, Permission, Registration, Role};
+use crate::{AuthError, CurrentUser, Permission, Role};
 
 impl Accounts {
     /// Registers your own roles. Without it, there are only the built-in ones.
@@ -125,34 +125,6 @@ impl Accounts {
         }
     }
 
-    /// Creates a user with [`Role::SUPER_ADMIN`], unless there is one already. Call it
-    /// when the app starts.
-    pub async fn create_first_admin(
-        &self,
-        registration: Registration,
-    ) -> Result<Option<UserRecord>, AuthError> {
-        if self.has_super_admin().await? {
-            return Ok(None);
-        }
-        let created = self
-            .as_system()
-            .create_user(registration, Role::SUPER_ADMIN);
-        match created.await {
-            // Another server that started at the same time was faster.
-            Err(AuthError::UsernameTaken | AuthError::EmailTaken)
-                if self.has_super_admin().await? =>
-            {
-                Ok(None)
-            }
-            result => result.map(Some),
-        }
-    }
-
-    async fn has_super_admin(&self) -> Result<bool, AuthError> {
-        let admins = self.inner.users.find_by_role(Role::SUPER_ADMIN.as_str());
-        Ok(!admins.await?.is_empty())
-    }
-
     /// Applies a change that takes the power from a super admin, unless nobody else
     /// has it. For other users it just applies the change.
     pub(super) async fn change_unless_last_admin(
@@ -189,7 +161,7 @@ impl Accounts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts::test_utils::{PASSWORD, accounts, registration, user_with_role};
+    use crate::accounts::test_utils::{accounts, user_with_role};
     use crate::{AuthService, generate_secret};
 
     const EDIT: Permission = Permission::new("edit");
@@ -277,22 +249,6 @@ mod tests {
             ..ana
         };
         assert!(matches!(now(&ana).await, Err(AuthError::Blocked)));
-    }
-
-    #[actix_web::test]
-    async fn the_first_admin_is_created_once() {
-        let accounts = accounts();
-        let create = async |name| {
-            let created = accounts.create_first_admin(registration(name, PASSWORD));
-            created.await.unwrap()
-        };
-        let admin = create("admin").await.unwrap();
-        assert_eq!(admin.role, "super_admin");
-        // Not even after a new name, or with another one in the settings.
-        let renamed = accounts.change_username(&admin.id, Some("ana"));
-        assert!(renamed.await.unwrap());
-        assert!(create("admin").await.is_none());
-        assert!(create("other").await.is_none());
     }
 
     #[actix_web::test]

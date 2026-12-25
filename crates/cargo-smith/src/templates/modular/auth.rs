@@ -58,19 +58,12 @@ fn write_env(root: &Path, mode: AuthMode, values: &[(&str, &str)]) -> Result<()>
         AuthMode::Jwt => env::JWT,
         AuthMode::Session => env::SESSION,
     };
-    let template = [env::BASE, settings, env::ADMIN].concat();
+    let template = [env::BASE, settings, env::ACCOUNTS].concat();
 
-    let write = |file, jwt_secret: &str, admin_password: &str| {
-        let secrets = [
-            ("jwt_secret", jwt_secret),
-            ("admin_password", admin_password),
-        ];
-        TemplateEngine::write_files(root, &[(file, &template)], &[values, &secrets].concat())
+    let write = |file, jwt_secret: &str| {
+        let secret = [("jwt_secret", jwt_secret)];
+        TemplateEngine::write_files(root, &[(file, &template)], &[values, &secret].concat())
     };
-    write(".env.example", "", "")?;
-    write(
-        ".env",
-        &cargo_smith::generate_secret(),
-        &cargo_smith::generate_secret(),
-    )
+    write(".env.example", "")?;
+    write(".env", &cargo_smith::generate_secret())
 }

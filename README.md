@@ -91,7 +91,8 @@ my-api/
 
 - Anyone can register, and every logged-in user can use every feature. Put
   [permissions](crates/smith-auth/docs/roles.md) on the routes that need them, or remove `/auth/register`.
-- Set your own `ADMIN_PASSWORD`, and with JWT your own `JWT_SECRET`.
+- With JWT, set your own `JWT_SECRET`.
+- Register, and make yourself an admin with `make-admin <username>` on the server.
 - Replace the mailer in `src/features/auth/mailer.rs`, which prints emails and their secret codes.
 - Serve over HTTPS, for example behind a reverse proxy. Then set `BEHIND_PROXY=true`, and with
   sessions `COOKIE_SECURE=true`.

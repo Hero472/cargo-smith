@@ -18,25 +18,26 @@
   With `None`, anyone could lock a user out by failing on purpose.
 - Use `client_ip(&req, true)` behind a reverse proxy such as nginx, and only then.
 
-The first administrator is created when the app starts:
+### The first administrator
+
+There is no special account. Register like everyone, and then give yourself the role, with a command that only
+someone on the server can run:
 
 ```rust
-use smith_auth::{Accounts, AuthError, Registration};
+use smith_auth::{Accounts, AuthError, Role};
 
-/// Does nothing if there is a super admin already.
-async fn first_admin(accounts: &Accounts, password: String) -> Result<(), AuthError> {
-    let admin = Registration {
-        username: Some("admin".into()),
-        email: None,
-        password,
-    };
-    accounts.create_first_admin(admin).await?;
+/// Call it from `main` for `my-app make-admin ana`, and then exit. Never from a route.
+async fn make_admin(accounts: &Accounts, name: &str) -> Result<(), AuthError> {
+    let user = accounts.find_user(name).await?;
+    let user = user.ok_or(AuthError::NotFound("no such user, register first"))?;
+    let system = accounts.as_system();
+    system.change_role(&user.id, Role::SUPER_ADMIN).await?;
     Ok(())
 }
 ```
 
-If you give the admin an email and set `verified_email_required`, they have to verify it before logging in,
-like everyone. No message is sent by itself, so ask for one with `resend_verification`.
+Projects made with `cargo-smith new --auth` have it already: `cargo run -- make-admin ana`. From then on, admins
+can promote others in the app, with [`acting_as`](roles.md#acting-on-other-users).
 
 ## Emails
 

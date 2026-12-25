@@ -59,7 +59,8 @@ pub fn execute(args: NewArgs) -> Result<()> {
     println!("   cargo-smith add feature <name>");
     println!("   cargo run");
     if options.auth.is_some() {
-        println!("The first admin's password is in {name}/.env (ignored by git).");
+        println!("To become an admin, register and run:");
+        println!("   cargo run -- make-admin <username>");
     }
     Ok(())
 }

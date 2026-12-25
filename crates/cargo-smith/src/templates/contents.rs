@@ -6,7 +6,7 @@ pub mod common {
 
     pub mod env {
         pub const BASE: &str = include_str!("../../tpl/common/env/base.tpl");
-        pub const ADMIN: &str = include_str!("../../tpl/common/env/admin.tpl");
+        pub const ACCOUNTS: &str = include_str!("../../tpl/common/env/accounts.tpl");
         pub const JWT: &str = include_str!("../../tpl/common/env/jwt.tpl");
         pub const SESSION: &str = include_str!("../../tpl/common/env/session.tpl");
     }
@@ -14,6 +14,7 @@ pub mod common {
 
 pub mod modular {
     pub const MAIN: &str = include_str!("../../tpl/modular/main.tpl");
+    pub const MAIN_AUTH: &str = include_str!("../../tpl/modular/main_auth.tpl");
     pub const LIB: &str = include_str!("../../tpl/modular/lib.tpl");
     pub const UTILS: &str = include_str!("../../tpl/modular/utils.tpl");
     pub const FEATURE_MOD: &str = include_str!("../../tpl/modular/feature_mod.tpl");
