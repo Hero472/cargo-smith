@@ -11,8 +11,10 @@ use super::validation;
 use crate::auth::password;
 use crate::roles::RoleSet;
 use crate::stores::{
-    NewUser, SessionStore, StoreError, UserChange, UserRecord, UserStore, VerificationStore,
+    NewUser, SessionStore, StoreError, TeamStore, UserChange, UserRecord, UserStore,
+    VerificationStore,
 };
+use crate::teams::TeamSettings;
 use crate::{AuthError, CurrentUser, Role};
 
 /// Registration, login and logout, on top of a [`UserStore`] and a [`SessionStore`].
@@ -27,7 +29,8 @@ pub struct Accounts {
     pub(super) inner: Arc<Inner>,
     pub(super) email: Option<Arc<EmailSender>>,
     pub(super) token_data: Option<Arc<dyn LoadJson>>,
-    pub(super) roles: RoleSet,
+    pub(crate) roles: RoleSet,
+    pub(crate) teams: Option<Arc<TeamSettings>>,
 }
 
 pub(super) struct Inner {
@@ -60,6 +63,7 @@ impl Accounts {
             email: None,
             token_data: None,
             roles: RoleSet::new(&[]),
+            teams: None,
         }
     }
 
@@ -78,6 +82,23 @@ impl Accounts {
     pub fn with_token_data(mut self, source: impl TokenData) -> Self {
         self.token_data = Some(Arc::new(source));
         self
+    }
+
+    /// Lets users form [`teams`](Self::teams), in which each has one of these roles or
+    /// [`Role::LEADER`].
+    ///
+    /// They are apart from the roles of the app, given to
+    /// [`with_roles`](Self::with_roles).
+    ///
+    /// # Panics
+    /// If two roles have the same name, or one is built in for the app.
+    pub fn with_teams(mut self, store: impl TeamStore, roles: &[Role]) -> Self {
+        self.teams = Some(Arc::new(TeamSettings::new(store, roles)));
+        self
+    }
+
+    pub(crate) fn admins_enter_teams(&self) -> bool {
+        self.inner.config.admins_enter_teams
     }
 
     /// Registers a user with [`Role::USER`]. Call it from a request handler.
@@ -177,6 +198,11 @@ impl Accounts {
             StoreError::DuplicateEmail => AuthError::EmailTaken,
             other => other.into(),
         })
+    }
+
+    /// Finds a user by ID, for example to show the members of a team.
+    pub async fn find_user_by_id(&self, user_id: &str) -> Result<Option<UserRecord>, AuthError> {
+        Ok(self.inner.users.find_by_id(user_id).await?)
     }
 
     /// Finds a user by username or email.

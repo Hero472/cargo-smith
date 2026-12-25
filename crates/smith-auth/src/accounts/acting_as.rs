@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use super::Accounts;
 use crate::stores::UserRecord;
-use crate::{AuthError, CurrentUser, Permission, Registration, Role};
+use crate::{AuthError, CurrentUser, InTeam, Permission, Registration, Role};
 
 /// Does something to another user if this one may. From [`Accounts::acting_as`].
 ///
@@ -46,7 +46,16 @@ impl Accounts {
     }
 }
 
-impl ActingAs<'_> {
+impl<'a> ActingAs<'a> {
+    /// For changes to a team and its members. See [`InTeam`].
+    pub fn in_team(self, team_id: &'a str) -> InTeam<'a> {
+        InTeam {
+            accounts: self.accounts,
+            user: self.user,
+            team_id,
+        }
+    }
+
     /// Like [`AsSystem::block`](crate::AsSystem::block). Needs [`Permission::BLOCK_USERS`].
     pub async fn block(
         self,

@@ -1,5 +1,6 @@
 use std::time::SystemTime;
 
+use serde::Serialize;
 use thiserror::Error;
 
 /// Why a store operation failed.
@@ -144,4 +145,45 @@ pub struct Session {
     /// When `refresh_id` last replaced `previous_refresh_id`.
     pub rotated_at: Option<SystemTime>,
     pub expires_at: SystemTime,
+}
+
+/// A group of users, in which each has a role.
+///
+/// Serializes as `{"id", "name", "roles"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Team {
+    pub id: String,
+    /// For display. Several teams can have the same.
+    pub name: String,
+    /// The names of the roles that its members can have, besides the leader.
+    pub roles: Vec<String>,
+    #[serde(skip)]
+    pub created_at: SystemTime,
+    #[serde(skip)]
+    pub updated_at: SystemTime,
+}
+
+/// A team to be stored. The store adds the ID and the dates.
+#[derive(Debug, Clone)]
+pub struct NewTeam {
+    pub name: String,
+    pub roles: Vec<String>,
+}
+
+/// One change to a stored team.
+#[derive(Debug, Clone)]
+pub enum TeamChange {
+    /// Sets `name`.
+    Name(String),
+    /// Replaces `roles`.
+    Roles(Vec<String>),
+}
+
+/// One user in one team.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamMember {
+    pub team_id: String,
+    pub user_id: String,
+    pub role: String,
+    pub joined_at: SystemTime,
 }

@@ -11,10 +11,8 @@ use mongodb::{
 use serde::{Deserialize, Serialize};
 use smith_auth::{NewUser, StoreError, UserChange, UserRecord, UserStore};
 
-use super::{Db, create_index, store_error};
+use super::{DUPLICATE_KEY, Db, create_index, store_error};
 use crate::database::DbError;
-
-const DUPLICATE_KEY: i32 = 11000;
 
 /// Keeps users in the `auth_users` collection.
 #[derive(Clone)]

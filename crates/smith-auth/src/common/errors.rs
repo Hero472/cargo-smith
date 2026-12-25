@@ -21,6 +21,8 @@ pub enum AuthError {
     Invalid(&'static str),
     #[error("password must have at least {min} characters")]
     PasswordTooShort { min: usize },
+    #[error("{0}")]
+    NotFound(&'static str),
     #[error("username is already taken")]
     UsernameTaken,
     #[error("email is already in use")]
@@ -46,6 +48,8 @@ pub enum AuthError {
     Encryption(&'static str),
     #[error("call Accounts::with_email to send emails")]
     EmailNotConfigured,
+    #[error("call Accounts::with_teams to use teams")]
+    TeamsNotConfigured,
     #[error("could not send email: {0}")]
     Mail(#[from] MailError),
     #[error("store error: {0}")]
@@ -66,6 +70,7 @@ impl ResponseError for AuthError {
             Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             Self::Forbidden(_) | Self::Blocked => StatusCode::FORBIDDEN,
             Self::Invalid(_) | Self::PasswordTooShort { .. } => StatusCode::BAD_REQUEST,
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::UsernameTaken | Self::EmailTaken => StatusCode::CONFLICT,
             Self::TooManyAttempts { .. } => StatusCode::TOO_MANY_REQUESTS,
             _ => StatusCode::INTERNAL_SERVER_ERROR,

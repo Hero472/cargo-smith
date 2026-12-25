@@ -24,6 +24,13 @@ impl Permission {
     /// To change the role of users.
     pub const CHANGE_ROLES: Self = Self("change_roles");
 
+    /// To manage all teams of the app without being in them. Part of a role of the app.
+    pub const MANAGE_TEAMS: Self = Self("manage_teams");
+    /// To add, promote and remove members. Part of a role in a team.
+    pub const MANAGE_MEMBERS: Self = Self("manage_members");
+    /// To change the name and roles of a team. Part of a role in a team.
+    pub const EDIT_TEAM: Self = Self("edit_team");
+
     /// The name must be unique, because it is what tokens contain.
     pub const fn new(name: &'static str) -> Self {
         Self(name)

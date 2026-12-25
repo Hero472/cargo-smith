@@ -13,10 +13,11 @@ pub struct RoleSet(Arc<[Role]>);
 
 impl RoleSet {
     /// # Panics
-    /// If two roles have the same name.
+    /// If two roles have the same name, or one is [`Role::LEADER`].
     pub fn new(custom: &[Role]) -> Self {
         let mut roles = vec![Role::SUPER_ADMIN, Role::ADMIN, Role::USER];
         for role in custom {
+            assert!(*role != Role::LEADER, "`leader` is a role of teams");
             assert!(
                 !roles.contains(role),
                 "the role `{}` is defined twice",
@@ -32,10 +33,7 @@ impl RoleSet {
     }
 
     pub fn can(&self, role: &str, permission: Permission) -> bool {
-        is_admin(role)
-            || self
-                .find(role)
-                .is_some_and(|role| role.permissions.contains(&permission))
+        is_admin(role) || self.find(role).is_some_and(|role| role.has(permission))
     }
 
     /// Whether `role` has power over users with the role `other`.
@@ -47,9 +45,8 @@ impl RoleSet {
         } else if role == Role::ADMIN.as_str() {
             true
         } else {
-            self.find(role).is_some_and(|role| {
-                other == Role::USER.as_str() || role.manages.iter().any(|r| r.as_str() == other)
-            })
+            self.find(role)
+                .is_some_and(|role| other == Role::USER.as_str() || role.is_above(other))
         }
     }
 
@@ -59,11 +56,7 @@ impl RoleSet {
     /// of a second account.
     pub fn may_give(&self, role: &str, new: Role) -> bool {
         self.has_power_over(role, new.as_str())
-            && (is_admin(role)
-                || self.find(role).is_some_and(|role| {
-                    new.permissions.iter().all(|p| role.permissions.contains(p))
-                        && new.manages.iter().all(|r| role.manages.contains(r))
-                }))
+            && (is_admin(role) || self.find(role).is_some_and(|role| role.covers(new)))
     }
 }
 

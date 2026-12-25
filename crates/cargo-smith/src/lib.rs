@@ -23,6 +23,10 @@ pub use smith_auth::{Email, MailError, Mailer, Message};
 // Roles
 pub use smith_auth::{ActingAs, AsSystem, Permission, RequirePermission, Role};
 
+// Teams
+pub use database::mongo::MongoTeams;
+pub use smith_auth::{InTeam, Member, Team, Teams};
+
 // Database
 pub use database::mongo::{Db, MongoRepository, MongoSessions, MongoUsers, MongoVerifications};
 pub use database::mongo::{OwnedItems, OwnedRepository};

@@ -442,6 +442,61 @@ because someone asked for something about another user.
 
 `VIEW_USERS` is for your own pages. Nothing in the crate checks it.
 
+### Teams
+
+A user can have another role in each team, such as leader in one and editor in the next. These roles
+are apart from the ones of the app. Define all that any team can use, and set them up once:
+
+```rust
+const EDITOR: Role = Role::new("editor").can(&[EDIT_POSTS]);
+const DESIGNER: Role = Role::new("designer").can(&[EDIT_IMAGES]);
+
+let accounts = accounts.with_teams(MongoTeams::new(&db).await?, &[EDITOR, DESIGNER]);
+```
+
+Each team chooses which of them it uses, and always has a `Role::LEADER`:
+
+```rust
+let teams = accounts.teams();
+let blog = teams.create("Blog", &[EDITOR], &user.id).await?; // the user becomes the leader
+let shop = teams.create("Shop", &[EDITOR, DESIGNER], &user.id).await?;
+```
+
+In a handler, ask for the member. It answers 404 to anyone else, whether the team exists or not:
+
+```rust
+let member = accounts.teams().member(&team_id, &user).await?;
+member.require(EDIT_POSTS)?; // or answer 403
+let posts = posts.of(&member.team_id); // an `OwnedRepository`: only the posts of this team
+```
+
+`user.require` asks for the role in the app, and `member.require` for the one in the team.
+
+`in_team` changes a team, if the user may:
+
+```rust
+let team = accounts.acting_as(&user).in_team(&team_id);
+team.add(&other_id, EDITOR).await?;
+team.change_role(&other_id, accounts.teams().find_role(&body.role)?).await?;
+team.remove(&other_id).await?;
+```
+
+| | Can |
+|---|---|
+| `Role::LEADER` | Do everything, except remove or demote other leaders |
+| Your own roles | Add, change and remove members with `MANAGE_MEMBERS`, for the roles they `manages`. Change the name and roles of the team with `EDIT_TEAM` |
+| Administrators of the app, and roles with `MANAGE_TEAMS` | All of that in every team, and list them with `teams.all`, but not see the data |
+
+- Administrators who need to see the data add themselves, and then appear among the members. With
+  `admins_enter_teams: true` in `AccountsConfig`, they are leaders of every team instead.
+- The last leader cannot leave or step down before naming another. Deleting their account does
+  work, and then an administrator has to name one.
+- `member` asks the database each time, so whoever was removed is out at once.
+- `teams.create` and `teams.find` do not check who asks. Decide in your handler who may create teams.
+- `add` does not ask the new member. For invitations, store them yourself, and call
+  `accounts.as_system().add_to_team(...)` when they accept.
+- Deleting a team does not delete your own data about it.
+
 ## Request logging
 
 `ApiInterceptor` logs each request through [`tracing`](https://docs.rs/tracing) and adds an

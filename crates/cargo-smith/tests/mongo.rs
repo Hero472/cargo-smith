@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use cargo_smith::smith_auth::{NewUser, Session, SessionStore, StoreError, UserChange, UserStore};
 use cargo_smith::smith_auth::{Purpose, Verification, VerificationStore};
+use cargo_smith::{Accounts, MongoTeams, Permission, Registration, Role};
 use cargo_smith::{
     Db, MongoSessions, MongoUsers, MongoVerifications, PaginationQuery, QueryFields, Repository,
 };
@@ -237,6 +238,80 @@ async fn stores_verifications() {
 
     store.delete_for_user("bob").await.unwrap();
     assert!(store.find_by_token("bob").await.unwrap().is_none());
+    db.client.database(&db.db_name).drop().await.unwrap();
+}
+
+#[actix_web::test]
+#[ignore = "needs MONGODB_URL"]
+async fn stores_teams() {
+    const EDIT: Permission = Permission::new("edit");
+    const EDITOR: Role = Role::new("editor").can(&[EDIT]);
+    const DESIGNER: Role = Role::new("designer");
+
+    let url = std::env::var("MONGODB_URL").expect("set MONGODB_URL to run this test");
+    let db = Db::connect(&url, &format!("smith_teams_{}", std::process::id()))
+        .await
+        .unwrap();
+    MongoTeams::new(&db).await.unwrap();
+    let store = MongoTeams::new(&db).await.expect("restarting works");
+    let accounts = Accounts::new(
+        MongoUsers::new(&db).await.unwrap(),
+        MongoSessions::new(&db).await.unwrap(),
+    )
+    .with_teams(store, &[EDITOR, DESIGNER]);
+    let user = async |name: &str, role| {
+        let registration = Registration {
+            username: Some(name.into()),
+            email: None,
+            password: "long enough".into(),
+        };
+        let user = accounts.as_system().create_user(registration, role).await;
+        accounts.current_user(&user.unwrap())
+    };
+    let ana = user("ana", Role::USER).await;
+    let bob = user("bob", Role::USER).await;
+    let admin = user("boss", Role::ADMIN).await;
+    let teams = accounts.teams();
+    let a = teams.create("A", &[EDITOR], &ana.id).await.unwrap();
+    let b = teams.create("B", &[DESIGNER], &bob.id).await.unwrap();
+
+    // Of several simultaneous additions, only one counts.
+    let in_a = accounts.acting_as(&ana).in_team(&a.id);
+    let added = futures::future::join_all((0..10).map(|_| in_a.add(&bob.id, EDITOR))).await;
+    assert_eq!(added.iter().filter(|r| *r.as_ref().unwrap()).count(), 1);
+    assert_eq!(in_a.members().await.unwrap().len(), 2);
+    assert!(teams.member(&a.id, &bob).await.unwrap().can(EDIT));
+    assert_eq!(teams.of(&bob.id).await.unwrap().len(), 2);
+    for id in [&*b.id, "not-an-id"] {
+        assert!(teams.member(id, &ana).await.is_err());
+        assert!(teams.member(id, &admin).await.is_err());
+    }
+
+    let page = teams.all(&admin, None, 1).await.unwrap();
+    assert_eq!((page.len(), &*page[0].id), (1, &*a.id));
+    let page = teams.all(&admin, Some(&a.id), 10).await.unwrap();
+    assert_eq!((page.len(), &*page[0].id), (1, &*b.id));
+    assert!(teams.all(&admin, None, 0).await.unwrap().is_empty());
+
+    assert!(in_a.rename("New").await.unwrap());
+    assert!(in_a.set_roles(&[DESIGNER]).await.is_err());
+    assert!(in_a.set_roles(&[EDITOR, DESIGNER]).await.unwrap());
+    let found = teams.find(&a.id).await.unwrap().unwrap();
+    assert_eq!((&*found.name, found.roles.len()), ("New", 2));
+
+    // Two leaders who leave at the same moment do not both succeed.
+    assert!(in_a.change_role(&bob.id, Role::LEADER).await.unwrap());
+    let left = futures::join!(teams.leave(&a.id, &ana), teams.leave(&a.id, &bob));
+    assert!(left.0.is_err() || left.1.is_err());
+    let as_admin = accounts.acting_as(&admin).in_team(&a.id);
+    let members = as_admin.members().await.unwrap();
+    assert!(members.iter().any(|member| member.is_leader()));
+
+    assert!(as_admin.delete().await.unwrap());
+    assert!(teams.find(&a.id).await.unwrap().is_none());
+    assert_eq!(teams.of(&bob.id).await.unwrap().len(), 1);
+    assert!(accounts.as_system().delete_user(&bob.id).await.unwrap());
+    assert!(teams.of(&bob.id).await.unwrap().is_empty());
     db.client.database(&db.db_name).drop().await.unwrap();
 }
 
