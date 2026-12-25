@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use super::Accounts;
 use crate::roles::RoleSet;
-use crate::stores::{UserChange, UserRecord};
+use crate::stores::{Session, UserChange, UserRecord};
 use crate::{AuthError, CurrentUser, Permission, Registration, Role};
 
 impl Accounts {
@@ -70,20 +70,31 @@ impl Accounts {
 
     /// The role in the database, if the login is still open and the user not blocked.
     pub(crate) async fn current_role(&self, user: &CurrentUser) -> Result<String, AuthError> {
+        Ok(self.current_login(user).await?.0.role)
+    }
+
+    /// The user in the database and their login, if it is still open and they are not
+    /// blocked. Stateless tokens have none.
+    pub(crate) async fn current_login(
+        &self,
+        user: &CurrentUser,
+    ) -> Result<(UserRecord, Option<Session>), AuthError> {
         const ENDED: AuthError = AuthError::Unauthorized("this login has ended");
 
+        let mut session = None;
         if let Some(id) = &user.session_id {
-            let session = self.inner.sessions.find(id).await?.ok_or(ENDED)?;
-            if session.user_id != user.id || session.expires_at <= SystemTime::now() {
+            let found = self.inner.sessions.find(id).await?.ok_or(ENDED)?;
+            if found.user_id != user.id || found.expires_at <= SystemTime::now() {
                 return Err(ENDED);
             }
+            session = Some(found);
         }
         let user = self.inner.users.find_by_id(&user.id).await?;
         let user = user.ok_or(AuthError::Unauthorized("user no longer exists"))?;
         if user.is_blocked() {
             return Err(AuthError::Blocked);
         }
-        Ok(user.role)
+        Ok((user, session))
     }
 
     pub(super) fn check_permission(

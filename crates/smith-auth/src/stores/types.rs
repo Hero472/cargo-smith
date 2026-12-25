@@ -144,6 +144,8 @@ pub struct Session {
     pub previous_refresh_id: Option<String>,
     /// When `refresh_id` last replaced `previous_refresh_id`.
     pub rotated_at: Option<SystemTime>,
+    /// When the user logged in. Refreshing does not change it.
+    pub created_at: SystemTime,
     pub expires_at: SystemTime,
 }
 
@@ -186,4 +188,30 @@ pub struct TeamMember {
     pub user_id: String,
     pub role: String,
     pub joined_at: SystemTime,
+}
+
+/// The account that a user has at another provider, such as Google.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    /// The name of the [`ProviderKind`](crate::ProviderKind).
+    pub provider: String,
+    /// The ID of the user at the provider. Unlike an email, it never changes.
+    pub subject: String,
+    pub user_id: String,
+    pub connected_at: SystemTime,
+}
+
+/// A login with a provider that was started and not finished yet. It contains hashes
+/// only.
+#[derive(Clone)]
+pub struct LoginAttempt {
+    /// Unique. Of the value that comes back with the user.
+    pub state_hash: String,
+    /// Of the cookie that only the browser of the user has.
+    pub browser_hash: String,
+    pub provider: String,
+    /// The [`Session`] of a user who is connecting a provider. `None` to log in.
+    pub session_id: Option<String>,
+    /// When this can be deleted.
+    pub expires_at: SystemTime,
 }

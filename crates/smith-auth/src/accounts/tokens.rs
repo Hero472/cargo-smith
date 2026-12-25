@@ -24,6 +24,7 @@ impl Accounts {
             refresh_id: Some(generate_secret()),
             previous_refresh_id: None,
             rotated_at: None,
+            created_at: SystemTime::now(),
             expires_at: SystemTime::now() + self.inner.config.refresh_ttl,
         };
         let data = self.load_token_data(user).await?;

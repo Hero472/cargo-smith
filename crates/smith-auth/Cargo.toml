@@ -11,6 +11,13 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+# Google, GitHub and Discord, and the HTTP client for them.
+oauth = ["dep:reqwest"]
+
 [dependencies]
 actix-web.workspace = true
 async-trait.workspace = true
@@ -21,6 +28,7 @@ chrono.workspace = true
 hex = "0.4.3"
 jsonwebtoken = "9.3.1"
 pbkdf2 = "0.12"
+reqwest = { version = "0.13.5", default-features = false, features = ["form", "json", "rustls"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10.9"
@@ -29,5 +37,12 @@ tracing.workspace = true
 url = "2.5.8"
 uuid = { version = "1.26.1", features = ["v7"] }
 
+[dev-dependencies]
+futures-util = "0.3"
+
 [lints]
 workspace = true
+
+[[example]]
+name = "social_login"
+required-features = ["oauth"]

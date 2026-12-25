@@ -258,6 +258,76 @@ With `verified_email_required`, strangers cannot ask whether an email has an acc
 Without it, new users can log in at once, so `register` has to report a taken email. Usernames are
 public: `register` always reports a taken one.
 
+## Google, GitHub and Discord
+
+Users can log in with an account from another provider. Turn on the feature:
+
+```toml
+smith-auth = { version = "0.6.0", features = ["oauth"] }
+```
+
+Create a client ID and secret at [Google](https://console.cloud.google.com/apis/credentials),
+[GitHub](https://github.com/settings/developers) or
+[Discord](https://discord.com/developers/applications), with the exact return address:
+
+```rust
+let google = Google::new(&id, &secret, "https://api.example.com/auth/google/callback")?;
+let github = GitHub::new(&id, &secret, "https://api.example.com/auth/github/callback")?;
+let accounts = accounts.with_providers(
+    MemoryIdentities::default(), // or your own `IdentityStore`
+    vec![Box::new(google), Box::new(github)],
+)?;
+```
+
+`MemoryIdentities` forgets everything on restart. There is no version for a database yet, so
+implement `IdentityStore` before using this in production.
+
+Two handlers are enough for all providers:
+
+```rust
+// GET /auth/{provider}
+let provider = accounts.find_provider(&name)?; // `ProviderKind::Google`, or answer 404
+let start = accounts.start_provider_login(provider, client_ip(&req, false)).await?;
+// redirect to `start.url`, with `start.cookie`
+
+// GET /auth/{provider}/callback, with `answer: web::Query<ProviderAnswer>`
+let login = accounts.finish_provider_login(provider, &answer, &req).await?;
+// then `issue_tokens` or `start_session` with `login.user`, as after `login`
+```
+
+`crates/smith-auth/examples/social_login.rs` is a complete app.
+
+- New users have no password and no username. `login.outcome` is `Registered` for them, so you can ask
+  for a username and call `change_username`.
+- **An account with the same email is never joined automatically**, or whoever registered with the
+  email of someone else could share their account. The answer is 409: log in and connect the provider.
+- An email counts only if the provider has verified it. Users are recognized by their ID, so they
+  can change their email.
+- Each login works once, for 10 minutes, in the browser that started it. PKCE is always used, and the
+  tokens of the provider are not stored.
+
+With JWTs, do not put your tokens in an address when redirecting back to a frontend. Instead, register a
+page of the frontend as the return address. It posts the `code` and `state` to your API, with
+`credentials: "include"`, and gets the tokens as the answer. The API and the frontend must share a
+domain, as for [sessions](#sessions).
+
+### Connecting and disconnecting
+
+```rust
+// Redirect as above. The same callback finishes it, with the outcome `Connected`.
+let start = accounts.start_connecting(ProviderKind::Google, &user, password).await?;
+
+accounts.connected_providers(&user.id).await?; // [Google]
+accounts.disconnect_provider(ProviderKind::Google, &user, password).await?;
+```
+
+- Both ask for the password again. Users without one must have logged in within the last 10 minutes.
+- The user gets the message `ProviderConnected`, in case it was someone else.
+- Resetting a password disconnects all providers. Changing it does not.
+- The only way to log in cannot be removed. Users can set a password first, with a password reset.
+
+For another provider, implement `Provider`. The documentation of `OAuthClient` has GitLab as an example.
+
 ## Sessions
 
 `accounts.start_session(&user, ttl)` returns a random token for a cookie, which

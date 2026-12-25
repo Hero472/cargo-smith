@@ -88,6 +88,9 @@ async fn example(auth: AuthService) -> Result<(), smith_auth::AuthError> {
   address to `login`, or strangers can lock users out.
 - **Email verification** with a link or a code, and **password reset** with a link, after `with_email`. With `verified_email_required`,
   strangers cannot find out whether an email has an account.
+- **Google, GitHub and Discord**, or your own provider, with the feature `oauth` and `with_providers`.
+  Users recognized by their ID, never joined with an account because of an equal email. For a database,
+  implement `IdentityStore`.
 - **Encryption:** `encrypt` and `decrypt` (AES-256-GCM), after `with_encryption_key`.
 
 Logging out stops a refresh token at once, but an access token works until it expires.

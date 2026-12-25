@@ -24,6 +24,8 @@ struct SessionDocument {
     refresh_id: Option<String>,
     previous_refresh_id: Option<String>,
     rotated_at: Option<DateTime>,
+    /// Missing in logins stored by earlier versions.
+    created_at: Option<DateTime>,
     expires_at: DateTime,
 }
 
@@ -47,6 +49,7 @@ impl SessionStore for MongoSessions {
             refresh_id: session.refresh_id,
             previous_refresh_id: session.previous_refresh_id,
             rotated_at: session.rotated_at.map(DateTime::from_system_time),
+            created_at: Some(DateTime::from_system_time(session.created_at)),
             expires_at: DateTime::from_system_time(session.expires_at),
         };
         self.0.insert_one(session).await.map_err(store_error)?;
@@ -61,6 +64,9 @@ impl SessionStore for MongoSessions {
             refresh_id: session.refresh_id,
             previous_refresh_id: session.previous_refresh_id,
             rotated_at: session.rotated_at.map(DateTime::to_system_time),
+            created_at: session
+                .created_at
+                .map_or(SystemTime::UNIX_EPOCH, DateTime::to_system_time),
             expires_at: session.expires_at.to_system_time(),
         }))
     }

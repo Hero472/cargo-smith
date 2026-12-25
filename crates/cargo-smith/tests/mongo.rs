@@ -176,6 +176,7 @@ async fn stores_users_and_logins() {
         refresh_id: Some("a".into()),
         previous_refresh_id: None,
         rotated_at: None,
+        created_at: now,
         expires_at,
     };
     sessions.create(session("live", later)).await.unwrap();
@@ -194,6 +195,8 @@ async fn stores_users_and_logins() {
     assert_eq!(live.refresh_id.as_deref(), Some("b"));
     assert_eq!(live.previous_refresh_id.as_deref(), Some("a"));
     assert!(live.rotated_at.is_some());
+    let age = now.duration_since(live.created_at).unwrap_or_default();
+    assert!(age < Duration::from_secs(1));
 
     sessions.delete_for_user(&user.id).await.unwrap();
     assert!(sessions.find("live").await.unwrap().is_none());

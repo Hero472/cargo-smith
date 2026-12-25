@@ -3,6 +3,8 @@
 //! * [`AuthService`] signs and verifies tokens, hashes passwords and encrypts data.
 //! * [`Accounts`] registers users, logs them in and out, and limits failed logins.
 //!   It works with any database through [`UserStore`] and [`SessionStore`].
+//! * [`Accounts::with_providers`] lets users log in with Google, GitHub, Discord or
+//!   another [`Provider`]. The three need the feature `oauth`.
 //! * [`Teams`] groups users, with a role in each team that only counts there.
 //! * [`TokenData`] adds your own data to tokens, such as the company of a user.
 //! * [`JwtMiddleware`] or [`SessionMiddleware`] authenticates requests and
@@ -39,6 +41,7 @@
 pub mod accounts;
 pub mod auth;
 pub mod common;
+pub mod providers;
 pub mod roles;
 pub mod stores;
 pub mod teams;
@@ -79,6 +82,14 @@ pub use roles::{Permission, Role};
 
 // Teams
 pub use teams::{InTeam, Member, Teams};
+
+// Logins with other providers
+pub use async_trait::async_trait;
+#[cfg(feature = "oauth")]
+pub use providers::{Discord, GitHub, Google, OAuthClient, OAuthSettings};
+pub use providers::{LoginRequest, Provider, ProviderError, ProviderKind, ProviderUser};
+pub use providers::{ProviderAnswer, ProviderLogin, ProviderOutcome, ProviderStart};
+pub use stores::{Identity, IdentityStore, LoginAttempt, MemoryIdentities};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

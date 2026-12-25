@@ -38,6 +38,11 @@ fn text(email: &Email) -> Result<String, MailError> {
             "Hi {name}, your password was changed.\n\
              If it was not you, choose a new one now at {app_url}"
         )),
+        Message::ProviderConnected { provider } => Ok(format!(
+            "Hi {name}, you can now also log in with {}.\n\
+             If it was not you, choose a new password now at {app_url}",
+            provider.as_str()
+        )),
         _ => Err(MailError("no text for this message".to_string())),
     }
 }

@@ -1,5 +1,7 @@
 use async_trait::async_trait;
 
+use crate::ProviderKind;
+
 /// Sends emails. Implement it with SMTP or the service you use.
 ///
 /// Requests that anyone can make do not wait for it, because the time it takes
@@ -44,6 +46,9 @@ pub enum Message {
     },
     /// The password was changed. Say what to do if it was someone else: reset it.
     PasswordChanged,
+    /// The user can now log in with a provider too. Say what to do if it was someone
+    /// else: reset the password, which disconnects all providers.
+    ProviderConnected { provider: ProviderKind },
     /// Someone registered with the email of an existing account. Suggest to log in
     /// or to reset the password, and say to ignore the email if it was someone else.
     ///

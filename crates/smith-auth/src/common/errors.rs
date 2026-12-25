@@ -4,7 +4,7 @@ use actix_web::{
 };
 use thiserror::Error;
 
-use crate::{MailError, Permission, StoreError};
+use crate::{MailError, Permission, ProviderError, StoreError};
 
 /// Errors produced by authentication and authorization.
 ///
@@ -27,6 +27,13 @@ pub enum AuthError {
     UsernameTaken,
     #[error("email is already in use")]
     EmailTaken,
+    /// Someone logs in with a provider, and their email has an account already.
+    #[error("you already have an account with this email, log in to it and connect the provider")]
+    AccountExists,
+    /// The account at the provider belongs to another user, or this user has connected
+    /// another one.
+    #[error("already in use, disconnect the other one first")]
+    ProviderInUse,
     #[error("this account is blocked")]
     Blocked,
     #[error("too many attempts, try again later")]
@@ -50,6 +57,10 @@ pub enum AuthError {
     EmailNotConfigured,
     #[error("call Accounts::with_teams to use teams")]
     TeamsNotConfigured,
+    #[error("call Accounts::with_providers to log in with other providers")]
+    ProvidersNotConfigured,
+    #[error("provider: {0}")]
+    Provider(#[from] ProviderError),
     #[error("could not send email: {0}")]
     Mail(#[from] MailError),
     #[error("store error: {0}")]
@@ -71,7 +82,11 @@ impl ResponseError for AuthError {
             Self::Forbidden(_) | Self::Blocked => StatusCode::FORBIDDEN,
             Self::Invalid(_) | Self::PasswordTooShort { .. } => StatusCode::BAD_REQUEST,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
-            Self::UsernameTaken | Self::EmailTaken => StatusCode::CONFLICT,
+            Self::UsernameTaken | Self::EmailTaken | Self::AccountExists | Self::ProviderInUse => {
+                StatusCode::CONFLICT
+            }
+            Self::Provider(ProviderError::Rejected) => StatusCode::BAD_REQUEST,
+            Self::Provider(ProviderError::Failed(_)) => StatusCode::BAD_GATEWAY,
             Self::TooManyAttempts { .. } => StatusCode::TOO_MANY_REQUESTS,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
