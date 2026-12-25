@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Accounts`: registration with email, login, password change, logout, "log out everywhere", and
   blocking and deleting users, for any database through the `UserStore` and `SessionStore` traits. `MongoUsers` and `MongoSessions`
   implement them for MongoDB.
+- Usernames are optional with `username_required: false`, or `USERNAME_REQUIRED=false` in generated
+  projects. `change_username` sets, changes or removes one.
+- `TokenData`: your own data in tokens, such as the company of a user. It is loaded at login and at
+  each refresh, and handlers read it with `guard.read_data()`.
+- `OwnedRepository`, from `MongoRepository::owned_by`: items that belong to a user or a company. It
+  only works after naming the owner with `of(...)`, so a query cannot forget it.
 - Cookie sessions as an alternative to JWT: `SessionMiddleware`, `SessionConfig` and
   `CrossOriginProtection` against cross-site requests.
 - `new --auth session` generates a project that uses them. `--auth` alone still means JWT.
@@ -32,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Guards provide a `CurrentUser`, the same for JWT and sessions. Use `guard.id` and
-  `guard.username` instead of `guard.user_id()` and `guard.username()`. The raw `Claims` are
+  `guard.username`, an `Option`, instead of `guard.user_id()` and `guard.username()`. The raw `Claims` are
   still in the request extensions.
 - Generated projects have a `src/server/` folder with `server.rs`, `cors.rs` and `config.rs`.
 - `smith-auth` is organized into `accounts`, `auth`, `stores` and `common`. Items are still exported

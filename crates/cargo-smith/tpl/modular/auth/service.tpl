@@ -8,6 +8,7 @@ use super::mailer::ConsoleMailer;
 /// Opens the stored users and logins, and creates the first admin.
 pub async fn accounts(db: &Db) -> Result<Accounts, AppError> {
     let config = AccountsConfig {
+        username_required: Config::get_or("USERNAME_REQUIRED", "true") == "true",
         verified_email_required: Config::get_or("VERIFIED_EMAIL_REQUIRED", "true") == "true",
         ..Default::default()
     };
@@ -22,17 +23,19 @@ pub async fn accounts(db: &Db) -> Result<Accounts, AppError> {
 }
 
 async fn create_admin(accounts: &Accounts) -> Result<(), AppError> {
-    let username = Config::get_or("ADMIN_USERNAME", "");
-    let password = Config::get_or("ADMIN_PASSWORD", "");
-    if username.is_empty()
-        || password.is_empty()
-        || accounts.find_user(&username).await?.is_some()
-    {
+    let setting = |key| Some(Config::get_or(key, "")).filter(|value| !value.is_empty());
+    let (username, email) = (setting("ADMIN_USERNAME"), setting("ADMIN_EMAIL"));
+    let (Some(name), Some(password)) = (username.as_ref().or(email.as_ref()), setting("ADMIN_PASSWORD"))
+    else {
+        return Ok(());
+    };
+    if accounts.find_user(name).await?.is_some() {
         return Ok(());
     }
+    let by_email = username.is_none();
     let admin = Registration {
         username,
-        email: Some(Config::get_or("ADMIN_EMAIL", "")).filter(|email| !email.is_empty()),
+        email,
         password,
     };
     let created = accounts
@@ -41,6 +44,7 @@ async fn create_admin(accounts: &Accounts) -> Result<(), AppError> {
     match created {
         // Another server instance may have created it in the meantime.
         Ok(_) | Err(AuthError::UsernameTaken) => Ok(()),
+        Err(AuthError::EmailTaken) if by_email => Ok(()),
         Err(err) => Err(err.into()),
     }
 }

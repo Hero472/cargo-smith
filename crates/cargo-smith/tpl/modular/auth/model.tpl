@@ -5,8 +5,9 @@ use validator::Validate;
 
 #[derive(Deserialize, Validate)]
 pub struct RegisterRequest {
+    /// Optional with `USERNAME_REQUIRED=false`.
     #[validate(length(min = 1))]
-    pub username: String,
+    pub username: Option<String>,
     #[validate(email)]
     pub email: String,
     #[validate(length(min = 1))]
@@ -16,6 +17,7 @@ pub struct RegisterRequest {
 #[derive(Deserialize, Validate)]
 pub struct LoginRequest {
     /// The username or the email.
+    #[serde(alias = "email")]
     #[validate(length(min = 1))]
     pub username: String,
     #[validate(length(min = 1))]

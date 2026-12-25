@@ -14,6 +14,9 @@ use super::limiter::{LoginLimits, RequestLimits};
 /// ```
 #[derive(Debug, Clone)]
 pub struct AccountsConfig {
+    /// Whether [`register`](crate::Accounts::register) needs a username. Turn it off
+    /// for users who log in with their email. Every user needs at least one of both.
+    pub username_required: bool,
     /// Whether [`register`](crate::Accounts::register) needs an email. Without one,
     /// a user cannot recover a forgotten password.
     pub email_required: bool,
@@ -34,10 +37,11 @@ pub struct AccountsConfig {
 }
 
 impl Default for AccountsConfig {
-    /// Email required but not verified, passwords of 8 characters, 15 minutes of
+    /// Username and email required, email not verified, passwords of 8 characters, 15 minutes of
     /// access and 7 days to refresh.
     fn default() -> Self {
         Self {
+            username_required: true,
             email_required: true,
             verified_email_required: false,
             min_password_length: 8,

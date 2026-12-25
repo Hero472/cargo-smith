@@ -23,7 +23,7 @@ pub struct MongoUsers(Collection<UserDocument>);
 struct UserDocument {
     #[serde(rename = "_id")]
     id: ObjectId,
-    username: String,
+    username: Option<String>,
     email: Option<String>,
     email_verified_at: Option<DateTime>,
     password_hash: Option<String>,
@@ -39,14 +39,14 @@ impl MongoUsers {
     /// Opens the collection and makes usernames and emails unique.
     pub async fn new(db: &Db) -> Result<Self, DbError> {
         let users = db.client.database(&db.db_name).collection("auth_users");
-        let unique = IndexOptions::builder().unique(true).build();
-        create_index(&users, doc! { "username": 1 }, unique).await?;
-        // Any number of users may have no email.
-        let unique_if_set = IndexOptions::builder()
-            .unique(true)
-            .partial_filter_expression(doc! { "email": { "$type": "string" } })
-            .build();
-        create_index(&users, doc! { "email": 1 }, unique_if_set).await?;
+        for name in ["username", "email"] {
+            // Any number of users may lack one of them.
+            let unique_if_set = IndexOptions::builder()
+                .unique(true)
+                .partial_filter_expression(doc! { name: { "$type": "string" } })
+                .build();
+            create_index(&users, doc! { name: 1 }, unique_if_set).await?;
+        }
         Ok(Self(users))
     }
 
@@ -136,6 +136,7 @@ impl UserStore for MongoUsers {
         let mut fields = match change {
             UserChange::Password(hash) => doc! { "password_hash": hash },
             UserChange::Role(role) => doc! { "role": role },
+            UserChange::Username(username) => doc! { "username": username },
             UserChange::Email {
                 address,
                 verified_at,

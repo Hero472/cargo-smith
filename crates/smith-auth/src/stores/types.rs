@@ -17,7 +17,8 @@ pub enum StoreError {
 #[derive(Clone)]
 pub struct UserRecord {
     pub id: String,
-    pub username: String,
+    /// `None` for users who only have an email.
+    pub username: Option<String>,
     pub email: Option<String>,
     /// When the user proved that the email is theirs. Until then, don't trust it.
     pub email_verified_at: Option<SystemTime>,
@@ -47,7 +48,7 @@ impl UserRecord {
 /// A user to be stored. The store adds the ID and the dates.
 #[derive(Clone)]
 pub struct NewUser {
-    pub username: String,
+    pub username: Option<String>,
     pub email: Option<String>,
     pub email_verified_at: Option<SystemTime>,
     pub password_hash: Option<String>,
@@ -64,6 +65,8 @@ pub enum UserChange {
     Password(String),
     /// Sets `role`.
     Role(String),
+    /// Sets `username`, or removes it.
+    Username(Option<String>),
     /// Sets `email` and `email_verified_at`.
     Email {
         address: String,

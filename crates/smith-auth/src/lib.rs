@@ -3,6 +3,7 @@
 //! * [`AuthService`] signs and verifies tokens, hashes passwords and encrypts data.
 //! * [`Accounts`] registers users, logs them in and out, and limits failed logins.
 //!   It works with any database through [`UserStore`] and [`SessionStore`].
+//! * [`TokenData`] adds your own data to tokens, such as the company of a user.
 //! * [`JwtMiddleware`] or [`SessionMiddleware`] authenticates requests and
 //!   provides the [`CurrentUser`]. With sessions, also use [`CrossOriginProtection`].
 //! * [`AuthGuard`] and its aliases ([`RequireAdmin`], [`RequireAuth`], ...) check
@@ -13,7 +14,7 @@
 //! use smith_auth::{AuthService, JwtMiddleware, RequireAdmin, generate_secret};
 //!
 //! async fn admin(guard: RequireAdmin) -> String {
-//!     format!("hello {}", guard.username)
+//!     format!("hello {}", guard.id)
 //! }
 //!
 //! # fn main() -> Result<(), smith_auth::AuthError> {
@@ -40,6 +41,7 @@ pub use accounts::cookie::SessionConfig;
 pub use accounts::limiter::{LoginLimits, RequestLimits, client_ip};
 pub use accounts::mailer::{Email, MailError, Mailer, Message};
 pub use accounts::registration::Registration;
+pub use accounts::token_data::TokenData;
 
 // Auth & JWT
 pub use auth::auth::{AuthService, TokenPair, generate_secret};

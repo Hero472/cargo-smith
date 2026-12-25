@@ -13,19 +13,23 @@ use crate::{Claims, Role, UserRecord};
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CurrentUser {
     pub id: String,
-    /// Empty if the token carried no username.
-    pub username: String,
+    /// `None` for users without one, and if the token carried none.
+    pub username: Option<String>,
     pub role: Option<String>,
     /// The login this request belongs to, accepted by
     /// [`Accounts::logout`](crate::Accounts::logout). `None` for stateless tokens.
     #[serde(skip)]
     pub session_id: Option<String>,
-    /// Custom claims of the token, `null` for cookie sessions.
+    /// All custom claims of the token. For what your [`TokenData`](crate::TokenData)
+    /// added, use [`read_data`](Self::read_data).
     #[serde(skip)]
     pub data: Value,
 }
 
 impl CurrentUser {
+    /// Where `data` holds the app's own data, apart from the username and role.
+    pub(crate) const APP_DATA: &str = "app";
+
     /// Returns `true` if the user has the given role.
     pub fn has_role(&self, role: Role) -> bool {
         self.has_role_str(role.as_str())
@@ -68,7 +72,7 @@ impl From<Claims> for CurrentUser {
     fn from(claims: Claims) -> Self {
         let text = |key| claims.data.get(key)?.as_str().map(str::to_string);
         Self {
-            username: text("username").unwrap_or_default(),
+            username: text("username"),
             role: text("role"),
             id: claims.sub,
             session_id: claims.sid,

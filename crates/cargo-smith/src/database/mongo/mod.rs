@@ -7,6 +7,7 @@ use super::DbError;
 
 pub mod db;
 mod documents;
+pub mod owned;
 pub mod pagination;
 pub mod repository;
 pub mod sessions;
@@ -14,6 +15,7 @@ pub mod users;
 pub mod verifications;
 
 pub use db::Db;
+pub use owned::{OwnedItems, OwnedRepository};
 pub use pagination::MongoPaginationExt;
 pub use repository::MongoRepository;
 pub use sessions::MongoSessions;

@@ -38,7 +38,7 @@ impl UserStore for MemoryUsers {
     }
 
     async fn find_by_username(&self, username: &str) -> Result<Option<UserRecord>, StoreError> {
-        Ok(self.find(|user| user.username == username))
+        Ok(self.find(|user| user.username.as_deref() == Some(username)))
     }
 
     async fn find_by_email(&self, email: &str) -> Result<Option<UserRecord>, StoreError> {
@@ -47,7 +47,7 @@ impl UserStore for MemoryUsers {
 
     async fn create(&self, user: NewUser) -> Result<UserRecord, StoreError> {
         let mut users = lock(&self.0);
-        if users.iter().any(|other| other.username == user.username) {
+        if user.username.is_some() && users.iter().any(|other| other.username == user.username) {
             return Err(StoreError::DuplicateUsername);
         }
         if user.email.is_some() && users.iter().any(|other| other.email == user.email) {
@@ -80,12 +80,20 @@ impl UserStore for MemoryUsers {
         {
             return Err(StoreError::DuplicateEmail);
         }
+        if let UserChange::Username(Some(username)) = &change
+            && users
+                .iter()
+                .any(|other| other.id != id && other.username.as_ref() == Some(username))
+        {
+            return Err(StoreError::DuplicateUsername);
+        }
         let Some(user) = users.iter_mut().find(|user| user.id == id) else {
             return Ok(false);
         };
         match change {
             UserChange::Password(hash) => user.password_hash = Some(hash),
             UserChange::Role(role) => user.role = role,
+            UserChange::Username(username) => user.username = username,
             UserChange::Email {
                 address,
                 verified_at,
@@ -228,7 +236,7 @@ mod tests {
     #[actix_web::test]
     async fn user_ids_are_uuids() {
         let new_user = NewUser {
-            username: "ana".into(),
+            username: Some("ana".into()),
             email: None,
             email_verified_at: None,
             password_hash: None,

@@ -18,7 +18,8 @@ pub trait UserStore: Send + Sync + 'static {
     ///
     /// Must return [`StoreError::DuplicateUsername`] or
     /// [`StoreError::DuplicateEmail`] if one is taken, also when two requests
-    /// race. In a database, use unique indexes. Many users may have no email.
+    /// race. In a database, use unique indexes that skip missing values: many
+    /// users may have no email, and many no username.
     async fn create(&self, user: NewUser) -> Result<UserRecord, StoreError>;
 
     /// Applies one change and sets `updated_at`. Returns `false` if nothing

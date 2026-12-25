@@ -88,6 +88,28 @@ Generated update requests keep fields that were not sent. For optional fields, `
 `update` sets the fields that are serialized, and leaves other stored fields untouched. For other
 queries, `repository.collection()` returns the MongoDB driver's collection.
 
+### Items that belong to someone
+
+`owned_by` names the field with the owner, such as a user or a company:
+
+```rust
+let invoices = db.collection::<Invoice>("invoices").owned_by("company_id");
+
+invoices.find_all().await?;                    // does not compile
+invoices.of(&company_id).find_all().await?;    // only the invoices of this company
+invoices.all_owners().find_all().await?;       // everything, for example for admins
+```
+
+- `of(...)` has everything `Repository` has. Items of other owners seem not to exist, so asking for
+  one should end in a 404.
+- New items get that owner whatever they contain, and `update` cannot change it.
+- Take the ID from `guard.id` or from [your data in the token](#your-own-data-in-tokens), never from
+  the request. `of(...)` cannot tell where it came from.
+- Queries through `all_owners()`, including the driver's `collection()`, are not limited.
+- The field holds the ID as a string. With many items, create an index on it.
+
+`crates/cargo-smith/examples/invoices.rs` is a complete example, with the company in the token.
+
 ### Pagination
 
 ```rust
@@ -123,7 +145,7 @@ Clients control these parameters, so fields you did not list are ignored. The re
 let accounts = Accounts::new(MongoUsers::new(&db).await?, MongoSessions::new(&db).await?);
 
 let registration = Registration {
-    username: "ana".into(),
+    username: Some("ana".into()),
     email: Some("ana@example.com".into()),
     password: "correct horse".into(),
 };
@@ -139,7 +161,8 @@ accounts.delete_user(&user.id).await?;
 
 - MongoDB keeps them in `auth_users` and `auth_sessions`. For another database, implement
   `UserStore` and `SessionStore` from `smith_auth`.
-- Usernames and emails are unique and ignore case. Users can log in with either. Usernames are 3 to
+- Usernames and emails are unique and ignore case. Users can log in with either. To do
+  without usernames, see [below](#users-without-a-username). Usernames are 3 to
   64 ASCII letters, digits or `. _ - +`. Passwords have at least 8 characters and at most 72 bytes.
 - Do not trust an email until `email_verified_at` is set. See [email verification](#email-verification).
 - Blocking or deleting a user ends their logins. A JWT access token still works until it expires.
@@ -160,7 +183,7 @@ Generated projects have these routes:
 | Route | Body | |
 |---|---|---|
 | `POST /auth/register` | `username`, `email`, `password` | Public |
-| `POST /auth/login` | `username` (or email), `password` | Public |
+| `POST /auth/login` | `username` or `email`, `password` | Public |
 | `POST /auth/refresh` | `refresh_token` | Public, JWT only |
 | `POST /auth/verify-email` | `password` and `token`, or `password`, `email` and `code` | Public |
 | `POST /auth/verify-email/resend` | `email` | Public |
@@ -170,6 +193,15 @@ Generated projects have these routes:
 | `PUT /auth/password` | `current_password`, `new_password` | |
 | `POST /auth/logout` | | Ends this login |
 | `POST /auth/logout-all` | | Ends all logins |
+
+### Users without a username
+
+With `username_required: false` in `AccountsConfig`, or `USERNAME_REQUIRED=false` in a generated
+project, users can register with only an email. `email_required: false` does the opposite. Everyone
+needs at least one of them. `guard.username` is an `Option` for this reason.
+
+`accounts.change_username(&user.id, Some("ana"))` sets a username later, and `None` removes it. The old
+one is free for others at once, so refer to users by their ID.
 
 ## Email verification
 
@@ -276,6 +308,47 @@ web::scope("/api").wrap(JwtMiddleware::new(auth.clone()))
 ```
 
 `generate_token` signs an access token with any other `data`.
+
+### Your own data in tokens
+
+Implement `TokenData` to add a few things that most requests need, so handlers do not have to ask
+the database:
+
+```rust
+#[derive(Serialize, Deserialize)]
+struct MyData {
+    company_id: String,
+}
+
+#[async_trait]
+impl TokenData for Companies {
+    type Data = MyData;
+
+    async fn load(&self, user: &UserRecord) -> Result<MyData, AuthError> {
+        let member = self.members.find_by_id(&user.id).await?;
+        let member = member.ok_or(AuthError::Forbidden("no company yet".into()))?;
+        Ok(MyData { company_id: member.company_id })
+    }
+}
+
+let accounts = accounts.with_token_data(companies);
+
+async fn invoices(guard: RequireAuth) -> Result<impl Responder, AppError> {
+    let my: MyData = guard.read_data()?;
+    // ...
+}
+```
+
+- `load` runs at login and at each refresh. The data can be as old as the access token, 15 minutes by
+  default. After changing it, let the client call `/auth/refresh`. Ask the database for anything that
+  must be exact.
+- An error from `load` ends the login or the refresh. Return a default if users may lack the data.
+- Clients can read it but not change it. Keep it small, because it is sent with every request.
+- It is in `data.app` of the access token, apart from the username and role.
+- If it does not fit your type, for example after adding a field, `read_data` answers 401 and the
+  client gets a current token by refreshing.
+- With cookie sessions, `load` runs on every request, so the data is always current.
+- Stateless tokens from `token_pair` do not have it.
 
 ### Role guards
 
