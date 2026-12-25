@@ -11,7 +11,7 @@ impl Accounts {
     /// Registers your own roles. Without it, there are only the built-in ones.
     ///
     /// # Panics
-    /// If two roles have the same name.
+    /// If two roles have the same name, or one is [`Role::LEADER`].
     pub fn with_roles(mut self, roles: &[Role]) -> Self {
         self.roles = RoleSet::new(roles);
         self
@@ -63,6 +63,13 @@ impl Accounts {
         user: &CurrentUser,
         permission: Permission,
     ) -> Result<String, AuthError> {
+        let role = self.current_role(user).await?;
+        self.check_permission(&role, permission)?;
+        Ok(role)
+    }
+
+    /// The role in the database, if the login is still open and the user not blocked.
+    pub(crate) async fn current_role(&self, user: &CurrentUser) -> Result<String, AuthError> {
         const ENDED: AuthError = AuthError::Unauthorized("this login has ended");
 
         if let Some(id) = &user.session_id {
@@ -76,7 +83,6 @@ impl Accounts {
         if user.is_blocked() {
             return Err(AuthError::Blocked);
         }
-        self.check_permission(&user.role, permission)?;
         Ok(user.role)
     }
 

@@ -80,6 +80,9 @@ async fn example(auth: AuthService) -> Result<(), smith_auth::AuthError> {
 - **Acting on others:** `accounts.acting_as(&user)` blocks, deletes, creates or promotes users, within
   the limits of who asks. Nobody can promote themselves, and the last super admin stays. For what the
   app does by itself, `accounts.as_system()` checks nothing.
+- **Teams:** a role in each team that only counts there, after `with_teams`. Ask with
+  `accounts.teams().member(&team_id, &user)`, and then `member.require(...)`. Administrators manage
+  teams without seeing their data.
 - **Sensitive actions:** `accounts.require_now(&user, ...)` asks the database instead of the token.
 - **Failed logins** are limited per account and IP address, in the memory of each process. Pass the
   address to `login`, or strangers can lock users out.

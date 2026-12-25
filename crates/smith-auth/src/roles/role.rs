@@ -27,8 +27,8 @@ use super::Permission;
 #[derive(Debug, Clone, Copy)]
 pub struct Role {
     name: &'static str,
-    pub(super) permissions: &'static [Permission],
-    pub(super) manages: &'static [Role],
+    permissions: &'static [Permission],
+    manages: &'static [Role],
 }
 
 impl Role {
@@ -38,6 +38,10 @@ impl Role {
     pub const ADMIN: Self = Self::built_in("admin");
     /// Has no permissions. New accounts get it.
     pub const USER: Self = Self::built_in("user");
+
+    /// Can do everything in one team, except to other leaders. Only for
+    /// [teams](crate::Teams), where it always exists.
+    pub const LEADER: Self = Self::built_in("leader");
 
     /// A role without permissions.
     ///
@@ -54,7 +58,8 @@ impl Role {
         assert!(
             !equal(name, Self::SUPER_ADMIN.name)
                 && !equal(name, Self::ADMIN.name)
-                && !equal(name, Self::USER.name),
+                && !equal(name, Self::USER.name)
+                && !equal(name, Self::LEADER.name),
             "this role is built in"
         );
         Self::built_in(name)
@@ -79,6 +84,21 @@ impl Role {
     pub const fn manages(mut self, roles: &'static [Role]) -> Self {
         self.manages = roles;
         self
+    }
+
+    pub(crate) fn has(&self, permission: Permission) -> bool {
+        self.permissions.contains(&permission)
+    }
+
+    /// Whether it manages the role `other`.
+    pub(crate) fn is_above(&self, other: &str) -> bool {
+        self.manages.iter().any(|role| role.name == other)
+    }
+
+    /// Whether `other` can do nothing that this role cannot.
+    pub(crate) fn covers(&self, other: Self) -> bool {
+        other.permissions.iter().all(|p| self.has(*p))
+            && other.manages.iter().all(|role| self.is_above(role.name))
     }
 
     pub(crate) fn permission_names(&self) -> Vec<String> {

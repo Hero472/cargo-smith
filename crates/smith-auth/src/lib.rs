@@ -3,6 +3,7 @@
 //! * [`AuthService`] signs and verifies tokens, hashes passwords and encrypts data.
 //! * [`Accounts`] registers users, logs them in and out, and limits failed logins.
 //!   It works with any database through [`UserStore`] and [`SessionStore`].
+//! * [`Teams`] groups users, with a role in each team that only counts there.
 //! * [`TokenData`] adds your own data to tokens, such as the company of a user.
 //! * [`JwtMiddleware`] or [`SessionMiddleware`] authenticates requests and
 //!   provides the [`CurrentUser`]. With sessions, also use [`CrossOriginProtection`].
@@ -40,6 +41,7 @@ pub mod auth;
 pub mod common;
 pub mod roles;
 pub mod stores;
+pub mod teams;
 
 // Accounts
 pub use accounts::Accounts;
@@ -58,7 +60,8 @@ pub use auth::claims::{Claims, TokenType};
 pub use auth::current_user::CurrentUser;
 
 // Stores
-pub use stores::{MemorySessions, MemoryUsers, MemoryVerifications};
+pub use stores::{MemorySessions, MemoryTeams, MemoryUsers, MemoryVerifications};
+pub use stores::{NewTeam, Team, TeamChange, TeamMember, TeamStore};
 pub use stores::{NewUser, Purpose, Session, StoreError, UserChange, UserRecord, Verification};
 pub use stores::{SessionStore, UserStore, VerificationStore};
 
@@ -73,6 +76,9 @@ pub use common::errors::AuthError;
 
 // Roles
 pub use roles::{Permission, Role};
+
+// Teams
+pub use teams::{InTeam, Member, Teams};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

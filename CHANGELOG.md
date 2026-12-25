@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Accounts::acting_as`: lets users block, delete, create or promote others within the limits of their
   own role. The last super admin cannot be removed. `Accounts::as_system` does the same without
   checks, for the app itself.
+- `Teams`: users have a role in each team that only counts there, with roles you define and a leader.
+  Administrators manage teams but do not see their data, unless `admins_enter_teams` is set. Set them
+  up with `with_teams` and a `TeamStore`, such as `MongoTeams` or `MemoryTeams`.
 - `iss` and `aud` in tokens, with `AuthService::with_issuer` and `with_audience`, or `JWT_ISSUER` and
   `JWT_AUDIENCE`. A token for one app then does not work in another with the same secret.
 - `Accounts::require_now` checks a permission in the database instead of the token, for sensitive

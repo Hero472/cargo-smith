@@ -28,6 +28,9 @@ pub struct AccountsConfig {
     pub verified_email_required: bool,
     /// In characters.
     pub min_password_length: usize,
+    /// Whether administrators of the app are leaders of every [team](crate::Teams).
+    /// Otherwise they can manage teams, but have to add themselves to see their data.
+    pub admins_enter_teams: bool,
     pub login_limits: LoginLimits,
     pub request_limits: RequestLimits,
     /// How long an access token works. Logging out cannot stop it earlier.
@@ -45,6 +48,7 @@ impl Default for AccountsConfig {
             email_required: true,
             verified_email_required: false,
             min_password_length: 8,
+            admins_enter_teams: false,
             login_limits: LoginLimits::default(),
             request_limits: RequestLimits::default(),
             access_ttl: Duration::from_secs(15 * 60),

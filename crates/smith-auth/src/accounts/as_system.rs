@@ -81,7 +81,8 @@ impl AsSystem<'_> {
 
     /// Deletes a user and ends all their logins. Returns `false` if there is no such user.
     ///
-    /// Your own data about the user is not touched.
+    /// They also leave their teams. If they were the only leader of one, an administrator
+    /// has to name another. Your own data about the user is not touched.
     ///
     /// # Errors
     /// [`AuthError::Forbidden`] if this is the last super admin.
@@ -93,11 +94,26 @@ impl AsSystem<'_> {
             self.change_role(user_id, Role::USER).await?;
         }
         let found = accounts.inner.users.delete(user_id).await?;
+        if let Some(teams) = &accounts.teams {
+            teams.store.remove_user(user_id).await?;
+        }
         if let Some(email) = &accounts.email {
             email.verifications.delete_for_user(user_id).await?;
         }
         accounts.logout_everywhere(user_id).await?;
         Ok(found)
+    }
+
+    /// Adds a user to a team, for example after they accepted an invitation. Returns
+    /// `false` if they are in it already.
+    pub async fn add_to_team(
+        self,
+        team_id: &str,
+        user_id: &str,
+        role: Role,
+    ) -> Result<bool, AuthError> {
+        let teams = self.0.team_settings()?;
+        teams.add(self.0, team_id, user_id, role).await
     }
 
     /// Changes the role of a user. Returns `false` if there is no such user.

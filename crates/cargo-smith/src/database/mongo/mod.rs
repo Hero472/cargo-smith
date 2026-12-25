@@ -11,6 +11,7 @@ pub mod owned;
 pub mod pagination;
 pub mod repository;
 pub mod sessions;
+pub mod teams;
 pub mod users;
 pub mod verifications;
 
@@ -19,8 +20,12 @@ pub use owned::{OwnedItems, OwnedRepository};
 pub use pagination::MongoPaginationExt;
 pub use repository::MongoRepository;
 pub use sessions::MongoSessions;
+pub use teams::MongoTeams;
 pub use users::MongoUsers;
 pub use verifications::MongoVerifications;
+
+/// The code of the error when a unique index is violated.
+const DUPLICATE_KEY: i32 = 11000;
 
 fn database_error(err: Error) -> DbError {
     DbError::Database(err.to_string())
