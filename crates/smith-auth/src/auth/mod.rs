@@ -4,5 +4,5 @@
 pub mod auth;
 pub mod claims;
 pub mod current_user;
-mod encryption;
+pub(crate) mod encryption;
 pub(crate) mod password;

@@ -49,6 +49,12 @@ pub enum Message {
     /// The user can now log in with a provider too. Say what to do if it was someone
     /// else: reset the password, which disconnects all providers.
     ProviderConnected { provider: ProviderKind },
+    /// Logins now need a code from an app too. Say what to do if it was someone else: contact
+    /// you, since resetting the password does not turn it off.
+    TwoFactorEnabled,
+    /// Logins do not need a code any more. Say what to do if it was someone else: change the
+    /// password and turn it on again.
+    TwoFactorDisabled,
     /// Someone registered with the email of an existing account. Suggest to log in
     /// or to reset the password, and say to ignore the email if it was someone else.
     ///

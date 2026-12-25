@@ -54,6 +54,9 @@ impl Accounts {
     /// It also disconnects all [providers](Self::with_providers), as one may belong to
     /// whoever had access to the account. The user can connect theirs again.
     ///
+    /// [Two-factor login](Self::with_two_factor) stays on. Otherwise, access to the email
+    /// would be enough to get in.
+    ///
     /// It also verifies the email, since the user received the link there. This is
     /// how to recover an email that someone else registered with. A blocked user
     /// stays blocked.
@@ -196,7 +199,7 @@ mod tests {
 
         assert!(accounts.session_user(&cookie).await.unwrap().is_none());
         for name in ["ana", EMAIL] {
-            accounts.login(name, NEW, None).await.unwrap();
+            assert!(accounts.login(name, NEW, None).await.is_ok());
         }
         assert!(accounts.login("ana", PASSWORD, None).await.is_err());
         let notice = inbox.wait_for(2).await.message;
@@ -212,6 +215,7 @@ mod tests {
         let token = request(&accounts, &inbox, 2).await;
         accounts.reset_password(&token, NEW).await.unwrap();
         let user = accounts.login(EMAIL, NEW, None).await.unwrap();
+        let user = user.into_user().unwrap();
         assert!(user.email_verified_at.is_some());
         let old = accounts.verify_email(&verification, NEW, None).await;
         assert!(old.is_err());

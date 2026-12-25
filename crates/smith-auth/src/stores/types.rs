@@ -215,3 +215,32 @@ pub struct LoginAttempt {
     /// When this can be deleted.
     pub expires_at: SystemTime,
 }
+
+/// The second step of the logins of one user. Not printable with `{:?}`.
+#[derive(Clone)]
+pub struct TwoFactor {
+    /// Unique.
+    pub user_id: String,
+    /// What the codes are made from, encrypted.
+    pub secret: String,
+    /// When the user asked for it.
+    pub started_at: SystemTime,
+    /// When the user typed the first code. Until then, logins do not need one.
+    pub enabled_at: Option<SystemTime>,
+    /// The time of the last code that was used, in steps of 30 seconds. Older ones are
+    /// rejected.
+    pub last_step: Option<u64>,
+    /// Of the recovery codes that were not used yet.
+    pub recovery_hashes: Vec<String>,
+}
+
+/// A login that still waits for a code. The user has shown their password, or logged in with
+/// a provider.
+#[derive(Clone)]
+pub struct PendingLogin {
+    /// Unique. Of the token in [`Login::CodeNeeded`](crate::Login::CodeNeeded).
+    pub token_hash: String,
+    pub user_id: String,
+    /// When this can be deleted.
+    pub expires_at: SystemTime,
+}

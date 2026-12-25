@@ -87,7 +87,8 @@ pub async fn login(
     body: ValidatedJson<LoginRequest>,
 ) -> Result<impl Responder, AppError> {
     let LoginRequest { username, password } = body.into_inner();
-    let user = accounts.login(&username, &password, ip(&req)).await?;
+    // With `with_two_factor`, handle `Login::CodeNeeded` here instead of `into_user`.
+    let user = accounts.login(&username, &password, ip(&req)).await?.into_user()?;
     let token = accounts.start_session(&user, session.ttl).await?;
     Ok(HttpResponse::Ok()
         .cookie(session.cookie(token))

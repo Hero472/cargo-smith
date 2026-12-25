@@ -1,15 +1,13 @@
 //! Connecting providers to an account that exists already.
 
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use super::login::start;
 use super::provider::ProviderSettings;
 use super::{ProviderKind, ProviderLogin, ProviderOutcome, ProviderStart, ProviderUser};
-use crate::stores::{Identity, Session, UserRecord};
-use crate::{Accounts, AuthError, CurrentUser, Message};
+use crate::stores::Identity;
+use crate::{Accounts, AuthError, CurrentUser, Login, Message};
 
-/// How long ago users without a password may have logged in.
-const RECENT: Duration = Duration::from_secs(10 * 60);
 const ENDED: AuthError = AuthError::Unauthorized("this login has ended");
 
 impl Accounts {
@@ -101,35 +99,20 @@ impl Accounts {
             }
         }
         Ok(ProviderLogin {
-            user,
+            // They were logged in already, with a code if they need one.
+            login: Login::Done(user),
             outcome: ProviderOutcome::Connected,
         })
-    }
-
-    async fn confirm_identity(
-        &self,
-        user: &CurrentUser,
-        password: Option<&str>,
-    ) -> Result<(UserRecord, Session), AuthError> {
-        let (user, session) = self.current_login(user).await?;
-        // Stateless tokens cannot be ended, so they are not enough.
-        let session = session.ok_or(ENDED)?;
-        if user.password_hash.is_some() {
-            let password = password.ok_or(AuthError::Forbidden("password required".into()))?;
-            self.check_own_password(&user, password).await?;
-        } else if session.created_at + RECENT <= SystemTime::now() {
-            return Err(AuthError::Forbidden("log in again to do this".into()));
-        }
-        Ok((user, session))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration};
+    use crate::accounts::identity::RECENT;
+    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration, session};
     use crate::providers::test_utils::{Browser, setup};
-    use crate::{AuthService, MemoryVerifications, generate_secret};
+    use crate::{AuthService, MemoryVerifications, Session, UserRecord, generate_secret};
     use ProviderKind::{GitHub, Google};
 
     fn forbidden<T>(result: Result<T, AuthError>) -> bool {
@@ -140,10 +123,8 @@ mod tests {
         matches!(result, Err(AuthError::Unauthorized(_)))
     }
 
-    async fn session(accounts: &Accounts, user: &UserRecord) -> CurrentUser {
-        let ttl = Duration::from_secs(60 * 60);
-        let cookie = accounts.start_session(user, ttl).await.unwrap();
-        accounts.session_user(&cookie).await.unwrap().unwrap()
+    fn user_of(done: ProviderLogin) -> UserRecord {
+        done.login.into_user().unwrap()
     }
 
     /// Ana has a password and is logged in.
@@ -185,7 +166,7 @@ mod tests {
             let done = connect(&accounts, Google, &ana, Some(PASSWORD), "1:x@example.com");
             let done = done.await.unwrap();
             assert_eq!(
-                (done.outcome, &done.user.id),
+                (done.outcome, &user_of(done).id),
                 (ProviderOutcome::Connected, &ana.id)
             );
         }
@@ -193,13 +174,13 @@ mod tests {
         let google = |m| matches!(m, Message::ProviderConnected { provider: Google });
         assert!(google(notice));
         let login = Browser::log_in(&accounts, Google, &format!("1:{EMAIL}")).await;
-        assert_eq!(login.unwrap().user.id, ana.id);
+        assert_eq!(user_of(login.unwrap()).id, ana.id);
 
         // Neither a second one, nor that of someone else
         let second = connect(&accounts, Google, &ana, Some(PASSWORD), "2:").await;
         assert!(matches!(second, Err(AuthError::ProviderInUse)));
         let bob = Browser::log_in(&accounts, GitHub, "5:bob@example.com").await;
-        let bob = session(&accounts, &bob.unwrap().user).await;
+        let bob = session(&accounts, &user_of(bob.unwrap())).await;
         let stolen = connect(&accounts, Google, &bob, None, "1:").await;
         assert!(matches!(stolen, Err(AuthError::ProviderInUse)));
         assert_eq!(
@@ -230,6 +211,7 @@ mod tests {
 
         // Resetting the password removes one who has connected.
         let user = accounts.login("ana", PASSWORD, None).await.unwrap();
+        let user = user.into_user().unwrap();
         let again = session(&accounts, &user).await;
         let thief = connect(
             &accounts,
@@ -256,14 +238,14 @@ mod tests {
                 .is_empty()
         );
         let back = Browser::log_in(&accounts, Google, "6:evil@example.com").await;
-        assert_ne!(back.unwrap().user.id, ana.id);
+        assert_ne!(user_of(back.unwrap()).id, ana.id);
     }
 
     #[actix_web::test]
     async fn without_a_password_the_login_must_be_recent() {
         let accounts = setup();
         let user = Browser::log_in(&accounts, Google, "1:ana@example.com").await;
-        let user = user.unwrap().user;
+        let user = user_of(user.unwrap());
         let recent = session(&accounts, &user).await;
         connect(&accounts, GitHub, &recent, None, "9:")
             .await
@@ -309,7 +291,7 @@ mod tests {
     async fn keeps_one_way_to_log_in() {
         let accounts = setup();
         let user = Browser::log_in(&accounts, Google, "1:ana@example.com").await;
-        let ana = session(&accounts, &user.unwrap().user).await;
+        let ana = session(&accounts, &user_of(user.unwrap())).await;
         assert!(forbidden(
             accounts.disconnect_provider(Google, &ana, None).await
         ));

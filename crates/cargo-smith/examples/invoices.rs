@@ -123,6 +123,7 @@ async fn login(
 ) -> Result<impl Responder, AppError> {
     let ip = client_ip(&req, false);
     let user = accounts.login(&body.username, &body.password, ip).await?;
+    let user = user.into_user()?;
     let tokens = accounts.issue_tokens(&auth, &user).await?;
     Ok(ApiResponse::ok("login successful", tokens))
 }

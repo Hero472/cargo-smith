@@ -43,6 +43,14 @@ fn text(email: &Email) -> Result<String, MailError> {
              If it was not you, choose a new password now at {app_url}",
             provider.as_str()
         )),
+        Message::TwoFactorEnabled => Ok(format!(
+            "Hi {name}, your logins now also need a code from your phone.\n\
+             If it was not you, contact us."
+        )),
+        Message::TwoFactorDisabled => Ok(format!(
+            "Hi {name}, your logins do not need a code from your phone any more.\n\
+             If it was not you, change your password now at {app_url} and turn it on again."
+        )),
         _ => Err(MailError("no text for this message".to_string())),
     }
 }

@@ -5,6 +5,7 @@
 //!   It works with any database through [`UserStore`] and [`SessionStore`].
 //! * [`Accounts::with_providers`] lets users log in with Google, GitHub, Discord or
 //!   another [`Provider`]. The three need the feature `oauth`.
+//! * [`Accounts::with_two_factor`] asks users who want it for a code from their phone too.
 //! * [`Teams`] groups users, with a role in each team that only counts there.
 //! * [`TokenData`] adds your own data to tokens, such as the company of a user.
 //! * [`JwtMiddleware`] or [`SessionMiddleware`] authenticates requests and
@@ -45,6 +46,7 @@ pub mod providers;
 pub mod roles;
 pub mod stores;
 pub mod teams;
+pub mod two_factor;
 
 // Accounts
 pub use accounts::Accounts;
@@ -90,6 +92,10 @@ pub use providers::{Discord, GitHub, Google, OAuthClient, OAuthSettings};
 pub use providers::{LoginRequest, Provider, ProviderError, ProviderKind, ProviderUser};
 pub use providers::{ProviderAnswer, ProviderLogin, ProviderOutcome, ProviderStart};
 pub use stores::{Identity, IdentityStore, LoginAttempt, MemoryIdentities};
+
+// Two-factor login
+pub use stores::{MemoryTwoFactor, PendingLogin, TwoFactor, TwoFactorStore};
+pub use two_factor::Login;
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

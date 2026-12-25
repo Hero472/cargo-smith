@@ -7,6 +7,7 @@ pub mod as_system;
 pub mod config;
 pub mod cookie;
 mod email;
+pub(crate) mod identity;
 pub mod limiter;
 pub mod mailer;
 mod messages;
@@ -31,7 +32,9 @@ pub(crate) mod test_utils {
     use super::Accounts;
     use super::mailer::{Email, MailError, Mailer, Message};
     use crate::common::lock;
-    use crate::{MemorySessions, MemoryUsers, NewUser, Registration, Role, UserRecord};
+    use crate::{
+        CurrentUser, MemorySessions, MemoryUsers, NewUser, Registration, Role, UserRecord,
+    };
 
     pub const PASSWORD: &str = "correct horse";
     /// The email of `registration("ana", ...)`.
@@ -88,6 +91,13 @@ pub(crate) mod test_utils {
             email: Some(format!("{}@example.com", username.trim())),
             password: password.into(),
         }
+    }
+
+    /// Logs a user in with a cookie session.
+    pub async fn session(accounts: &Accounts, user: &UserRecord) -> CurrentUser {
+        let ttl = Duration::from_secs(60 * 60);
+        let cookie = accounts.start_session(user, ttl).await.unwrap();
+        accounts.session_user(&cookie).await.unwrap().unwrap()
     }
 
     /// A stored user without the cost of hashing a password.

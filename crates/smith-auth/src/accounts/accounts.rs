@@ -16,7 +16,8 @@ use crate::stores::{
     VerificationStore,
 };
 use crate::teams::TeamSettings;
-use crate::{AuthError, CurrentUser, Role};
+use crate::two_factor::TwoFactorSettings;
+use crate::{AuthError, CurrentUser, Login, Role};
 
 /// Registration, login and logout, on top of a [`UserStore`] and a [`SessionStore`].
 ///
@@ -33,6 +34,7 @@ pub struct Accounts {
     pub(crate) roles: RoleSet,
     pub(crate) teams: Option<Arc<TeamSettings>>,
     pub(crate) providers: Option<Arc<ProviderSettings>>,
+    pub(crate) two_factor: Option<Arc<TwoFactorSettings>>,
 }
 
 pub(super) struct Inner {
@@ -67,6 +69,7 @@ impl Accounts {
             roles: RoleSet::new(&[]),
             teams: None,
             providers: None,
+            two_factor: None,
         }
     }
 
@@ -106,6 +109,10 @@ impl Accounts {
 
     pub(crate) fn verified_email_required(&self) -> bool {
         self.inner.config.verified_email_required
+    }
+
+    pub(crate) fn login_limiter(&self) -> &LoginLimiter {
+        &self.inner.limiter
     }
 
     pub(crate) fn admins_enter_teams(&self) -> bool {
@@ -239,6 +246,9 @@ impl Accounts {
 
     /// Checks a username or email, and a password.
     ///
+    /// The user is logged in with [`Login::Done`]. With [`Login::CodeNeeded`], they have
+    /// turned on [two-factor login](Self::with_two_factor), and have to type a code first.
+    ///
     /// Pass the client's address, for example from [`client_ip`](crate::client_ip),
     /// to limit failures per address. **Without it, anyone can lock a user out** by
     /// failing on purpose.
@@ -252,7 +262,7 @@ impl Accounts {
         name: &str,
         password: &str,
         ip: Option<IpAddr>,
-    ) -> Result<UserRecord, AuthError> {
+    ) -> Result<Login, AuthError> {
         let verified_only = self.inner.config.verified_email_required;
         // Someone who registers a taken email and then logs in must get the same
         // answer as if it had been free.
@@ -293,7 +303,7 @@ impl Accounts {
         if user.is_blocked() {
             return Err(AuthError::Blocked);
         }
-        Ok(user)
+        self.ask_for_code(user).await
     }
 
     /// Changes a password and ends all logins of the user, including the current one.
@@ -392,8 +402,12 @@ impl Accounts {
         Ok(())
     }
 
-    /// Ends every login of a user, with the same limits as [`logout`](Self::logout).
+    /// Ends every login of a user, with the same limits as [`logout`](Self::logout). Also
+    /// those that still wait for a code.
     pub async fn logout_everywhere(&self, user_id: &str) -> Result<(), AuthError> {
+        if let Some(two_factor) = &self.two_factor {
+            two_factor.store.delete_logins(user_id).await?;
+        }
         Ok(self.inner.sessions.delete_for_user(user_id).await?)
     }
 }
@@ -517,7 +531,8 @@ mod tests {
             let user = accounts.register(without_username(name), None).await;
             assert!(user.unwrap().unwrap().username.is_none());
             let email = format!("{name}@example.com");
-            let user = accounts.login(&email, PASSWORD, None).await.unwrap();
+            let user = accounts.login(&email, PASSWORD, None).await;
+            let user = user.unwrap().into_user().unwrap();
             let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
             let claims = auth.verify_access_token(&tokens.access_token).unwrap();
             assert!(CurrentUser::from(claims).username.is_none());
@@ -696,7 +711,7 @@ mod tests {
         };
 
         // Ana logs in at home with her username.
-        accounts.login("ana", PASSWORD, ip(100)).await.unwrap();
+        assert!(accounts.login("ana", PASSWORD, ip(100)).await.is_ok());
         // One stranger, then many
         assert!(!limited("ana@example.com", 1).await);
         assert!(limited("ana@example.com", 1).await);
@@ -705,7 +720,7 @@ mod tests {
         assert!(limited("ana@example.com", 4).await);
         // At home she can still log in, also with her email.
         let login = accounts.login("ana@example.com", PASSWORD, ip(100));
-        login.await.unwrap();
+        assert!(login.await.is_ok());
     }
 
     #[actix_web::test]

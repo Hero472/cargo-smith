@@ -29,4 +29,4 @@ pub use provider::{LoginRequest, Provider, ProviderError, ProviderUser};
 #[cfg(all(test, feature = "oauth"))]
 mod http_tests;
 #[cfg(test)]
-mod test_utils;
+pub(crate) mod test_utils;

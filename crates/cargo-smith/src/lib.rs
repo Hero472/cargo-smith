@@ -13,8 +13,9 @@ pub use smith_auth;
 pub use smith_auth::{AuthService, Claims, CurrentUser, JwtMiddleware, TokenPair, generate_secret};
 
 // Accounts & Sessions
-pub use smith_auth::{Accounts, AccountsConfig, LoginLimits, Registration, UserRecord, client_ip};
+pub use smith_auth::{Accounts, AccountsConfig, Login, LoginLimits, Registration};
 pub use smith_auth::{CrossOriginProtection, SessionConfig, SessionMiddleware, TokenData};
+pub use smith_auth::{UserRecord, client_ip};
 
 // Email
 pub use async_trait::async_trait;

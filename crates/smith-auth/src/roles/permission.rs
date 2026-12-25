@@ -23,6 +23,8 @@ impl Permission {
     pub const DELETE_USERS: Self = Self("delete_users");
     /// To change the role of users.
     pub const CHANGE_ROLES: Self = Self("change_roles");
+    /// To turn off two-factor login for users who lost their phone.
+    pub const DISABLE_TWO_FACTOR: Self = Self("disable_two_factor");
 
     /// To manage all teams of the app without being in them. Part of a role of the app.
     pub const MANAGE_TEAMS: Self = Self("manage_teams");

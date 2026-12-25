@@ -59,6 +59,8 @@ pub enum AuthError {
     TeamsNotConfigured,
     #[error("call Accounts::with_providers to log in with other providers")]
     ProvidersNotConfigured,
+    #[error("call Accounts::with_two_factor to use two-factor login")]
+    TwoFactorNotConfigured,
     #[error("provider: {0}")]
     Provider(#[from] ProviderError),
     #[error("could not send email: {0}")]
