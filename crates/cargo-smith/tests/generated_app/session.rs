@@ -19,6 +19,7 @@ pub fn check(app: &Server, admin_password: &str) {
 
     let (one, two) = (login(), login());
     app.check_crud("/users", &one);
+    accounts::check_role(app, &one);
     let (head, status, _) = app.send("POST", "/auth/logout", &one, Value::Null);
     assert_eq!(status, 204);
     assert!(head.contains("max-age=0"), "{head}");

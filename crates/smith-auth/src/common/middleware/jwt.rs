@@ -7,7 +7,7 @@ use crate::{AuthError, AuthService, Claims, CurrentUser};
 ///
 /// Reads `Authorization: Bearer <token>`, or `?token=` on WebSocket upgrades
 /// (browsers cannot set headers there). On success the [`CurrentUser`] is stored in
-/// the request extensions, where the role guards read it, along with the raw [`Claims`].
+/// the request extensions, where handlers read it, along with the raw [`Claims`].
 ///
 /// Wrap only the scope that needs protection, so routes such as login and CORS
 /// preflight requests stay reachable.
@@ -57,7 +57,7 @@ fn websocket_token(req: &ServiceRequest) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DefaultRoles, RequireAdmin, generate_secret};
+    use crate::{Permission, RequirePermission, Role, generate_secret};
     use actix_web::{App, http::StatusCode, test, web};
 
     /// Sends one request to an admin-only route behind the middleware.
@@ -65,8 +65,9 @@ mod tests {
         let app = test::init_service(
             App::new().service(
                 web::scope("")
+                    .wrap(RequirePermission::new(Permission::VIEW_USERS))
                     .wrap(JwtMiddleware::new(auth.clone()))
-                    .route("/admin", web::get().to(|_: RequireAdmin| async { "ok" })),
+                    .route("/admin", web::get().to(async || "ok")),
             ),
         )
         .await;
@@ -81,8 +82,8 @@ mod tests {
     #[actix_web::test]
     async fn checks_token_and_role() {
         let auth = AuthService::new(generate_secret()).unwrap();
-        let admin = auth.token_pair("1", "ana", &DefaultRoles::Admin).unwrap();
-        let user = auth.token_pair("2", "bob", &DefaultRoles::User).unwrap();
+        let admin = auth.token_pair("1", "ana", Role::ADMIN).unwrap();
+        let user = auth.token_pair("2", "bob", Role::USER).unwrap();
 
         assert_eq!(
             status(&auth, bearer(&admin.access_token)).await,
@@ -105,7 +106,7 @@ mod tests {
     #[actix_web::test]
     async fn query_token_only_works_for_websockets() {
         let auth = AuthService::new(generate_secret()).unwrap();
-        let pair = auth.token_pair("1", "ana", &DefaultRoles::Admin).unwrap();
+        let pair = auth.token_pair("1", "ana", Role::ADMIN).unwrap();
         let uri = format!("/admin?token={}", pair.access_token);
 
         let plain = test::TestRequest::with_uri(&uri);

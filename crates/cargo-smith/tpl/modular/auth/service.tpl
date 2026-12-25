@@ -1,5 +1,5 @@
 use cargo_smith::{
-    Accounts, AccountsConfig, AppError, AuthError, Config, Db, DefaultRoles, MongoSessions, MongoUsers,
+    Accounts, AccountsConfig, AppError, Config, Db, MongoSessions, MongoUsers,
     MongoVerifications, Registration,
 };
 
@@ -17,34 +17,21 @@ pub async fn accounts(db: &Db) -> Result<Accounts, AppError> {
         MongoSessions::new(db).await?,
         config,
     )
-    .with_email(MongoVerifications::new(db).await?, ConsoleMailer);
+    .with_email(MongoVerifications::new(db).await?, ConsoleMailer)
+    .with_roles(super::roles::ROLES);
     create_admin(&accounts).await?;
     Ok(accounts)
 }
 
+/// Does nothing if there is a super admin already, whatever their name is.
 async fn create_admin(accounts: &Accounts) -> Result<(), AppError> {
     let setting = |key| Some(Config::get_or(key, "")).filter(|value| !value.is_empty());
     let (username, email) = (setting("ADMIN_USERNAME"), setting("ADMIN_EMAIL"));
-    let (Some(name), Some(password)) = (username.as_ref().or(email.as_ref()), setting("ADMIN_PASSWORD"))
-    else {
-        return Ok(());
-    };
-    if accounts.find_user(name).await?.is_some() {
-        return Ok(());
+    if let Some(password) = setting("ADMIN_PASSWORD")
+        && (username.is_some() || email.is_some())
+    {
+        let admin = Registration { username, email, password };
+        accounts.create_first_admin(admin).await?;
     }
-    let by_email = username.is_none();
-    let admin = Registration {
-        username,
-        email,
-        password,
-    };
-    let created = accounts
-        .create_user(admin, &DefaultRoles::Admin)
-        .await;
-    match created {
-        // Another server instance may have created it in the meantime.
-        Ok(_) | Err(AuthError::UsernameTaken) => Ok(()),
-        Err(AuthError::EmailTaken) if by_email => Ok(()),
-        Err(err) => Err(err.into()),
-    }
+    Ok(())
 }

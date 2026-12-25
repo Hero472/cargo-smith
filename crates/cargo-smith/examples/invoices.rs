@@ -15,9 +15,9 @@ use actix_web::http::StatusCode;
 use actix_web::test::{TestRequest, call_service, init_service, read_body_json};
 use actix_web::{App, HttpRequest, Responder, web};
 use cargo_smith::{
-    Accounts, ApiResponse, AppError, AuthError, AuthService, Db, DefaultRoles, JwtMiddleware,
-    MongoRepository, MongoSessions, MongoUsers, OwnedRepository, Registration, Repository,
-    RequireAuth, TokenData, UserRecord, async_trait, client_ip, generate_secret,
+    Accounts, ApiResponse, AppError, AuthError, AuthService, CurrentUser, Db, JwtMiddleware,
+    MongoRepository, MongoSessions, MongoUsers, OwnedRepository, Registration, Repository, Role,
+    TokenData, UserRecord, async_trait, client_ip, generate_secret,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -75,19 +75,19 @@ type Invoices = web::Data<OwnedRepository<Invoice>>;
 
 // ---------- 3. The handlers ----------
 
-async fn list(guard: RequireAuth, invoices: Invoices) -> Result<impl Responder, AppError> {
-    let my: MyData = guard.read_data()?;
+async fn list(user: CurrentUser, invoices: Invoices) -> Result<impl Responder, AppError> {
+    let my: MyData = user.read_data()?;
     // `invoices.find_all()` would not compile.
     let items = invoices.of(my.company_id).find_all().await?;
     Ok(ApiResponse::ok("invoices", items))
 }
 
 async fn create(
-    guard: RequireAuth,
+    user: CurrentUser,
     invoices: Invoices,
     body: web::Json<CreateInvoice>,
 ) -> Result<impl Responder, AppError> {
-    let my: MyData = guard.read_data()?;
+    let my: MyData = user.read_data()?;
     let invoice = Invoice {
         id: None,
         company_id: my.company_id.clone(),
@@ -98,11 +98,11 @@ async fn create(
 }
 
 async fn find(
-    guard: RequireAuth,
+    user: CurrentUser,
     invoices: Invoices,
     id: web::Path<String>,
 ) -> Result<impl Responder, AppError> {
-    let my: MyData = guard.read_data()?;
+    let my: MyData = user.read_data()?;
     let invoice = invoices.of(my.company_id).find_by_id(&id).await?;
     let invoice = invoice.ok_or_else(|| AppError::NotFound("invoice not found".into()))?;
     Ok(ApiResponse::ok("invoice", invoice))
@@ -160,7 +160,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             password: "correct horse".into(),
         };
         let user = accounts
-            .create_user(registration, &DefaultRoles::User)
+            .as_system()
+            .create_user(registration, Role::USER)
             .await?;
         let member = Member {
             user_id: user.id,

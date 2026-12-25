@@ -2,7 +2,7 @@ use std::net::IpAddr;
 
 use actix_web::{HttpRequest, Responder, web};
 use cargo_smith::{
-    Accounts, ApiResponse, AppError, AuthService, Config, Registration, RequireAuth, ValidatedJson,
+    Accounts, ApiResponse, AppError, AuthService, Config, CurrentUser, Registration, ValidatedJson,
     client_ip,
 };
 
@@ -103,36 +103,36 @@ pub async fn refresh(
     Ok(ApiResponse::ok("token refreshed", tokens))
 }
 
-pub async fn me(guard: RequireAuth) -> impl Responder {
-    ApiResponse::ok("current user", guard.user.clone())
+pub async fn me(user: CurrentUser) -> impl Responder {
+    ApiResponse::ok("current user", user)
 }
 
 /// Logs the user out everywhere, so clients have to log in again.
 pub async fn change_password(
-    guard: RequireAuth,
+    user: CurrentUser,
     accounts: web::Data<Accounts>,
     body: ValidatedJson<ChangePassword>,
 ) -> Result<impl Responder, AppError> {
     let body = body.into_inner();
     accounts
-        .change_password(&guard.id, &body.current_password, &body.new_password)
+        .change_password(&user.id, &body.current_password, &body.new_password)
         .await?;
     Ok(ApiResponse::<()>::no_content())
 }
 
 /// Stops the refresh token. The access token expires by itself within 15 minutes.
 pub async fn logout(
-    guard: RequireAuth,
+    user: CurrentUser,
     accounts: web::Data<Accounts>,
 ) -> Result<impl Responder, AppError> {
-    accounts.logout(&guard).await?;
+    accounts.logout(&user).await?;
     Ok(ApiResponse::<()>::no_content())
 }
 
 pub async fn logout_all(
-    guard: RequireAuth,
+    user: CurrentUser,
     accounts: web::Data<Accounts>,
 ) -> Result<impl Responder, AppError> {
-    accounts.logout_everywhere(&guard.id).await?;
+    accounts.logout_everywhere(&user.id).await?;
     Ok(ApiResponse::<()>::no_content())
 }

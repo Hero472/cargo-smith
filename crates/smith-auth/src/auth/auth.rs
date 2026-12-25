@@ -12,8 +12,8 @@ use sha2::{Digest, Sha256};
 use super::claims::{Claims, TokenType};
 use super::encryption::Encryptor;
 use super::password;
-use crate::stores::{Session, UserRecord};
-use crate::{AccountsConfig, AuthError, CurrentUser, Role, RoleType};
+use crate::stores::Session;
+use crate::{AccountsConfig, AuthError, CurrentUser, Role};
 
 /// Shortest JWT secret accepted, matching the HS256 output size.
 const MIN_SECRET_BYTES: usize = 32;
@@ -149,27 +149,19 @@ impl AuthService {
     ///
     /// These cannot be revoked. For registered users, prefer
     /// [`Accounts::issue_tokens`](crate::Accounts::issue_tokens).
-    pub fn token_pair(
-        &self,
-        id: &str,
-        username: &str,
-        role: &impl RoleType,
-    ) -> Result<TokenPair, AuthError> {
-        let data = json!({ "username": username, "role": role.as_str() });
+    pub fn token_pair(&self, id: &str, username: &str, role: Role) -> Result<TokenPair, AuthError> {
+        let data = user_data(
+            Some(username),
+            Some(role.as_str()),
+            &role.permission_names(),
+        );
         let ttl = Ttl::renewable_for(Duration::days(7));
-        self.sign_pair(id, data.clone(), data, ttl, None)
-    }
-
-    /// Issues tokens with the `guest` role: 15 minutes of access, renewable for 1 hour.
-    pub fn guest_token_pair(&self, id: &str, username: &str) -> Result<TokenPair, AuthError> {
-        let data = json!({ "username": username, "role": Role::GUEST.as_str() });
-        let ttl = Ttl::renewable_for(Duration::hours(1));
         self.sign_pair(id, data.clone(), data, ttl, None)
     }
 
     /// Exchanges a stateless refresh token for a new pair with the same user data.
     ///
-    /// The role is copied from the old token. To pick up role changes or
+    /// The role and permissions are copied from the old token. To pick up changes or
     /// blocked users, call [`verify_refresh_token`](Self::verify_refresh_token),
     /// look the user up, and issue a pair with [`token_pair`](Self::token_pair).
     pub fn refresh(&self, refresh_token: &str) -> Result<TokenPair, AuthError> {
@@ -188,16 +180,18 @@ impl AuthService {
         )
     }
 
-    /// Issues tokens tied to a stored session. Only the access token gets `app_data`.
+    /// Issues tokens tied to a stored session. Only the access token gets `app_data`
+    /// and permissions, since a refresh reads them again.
     pub(crate) fn session_pair(
         &self,
-        user: &UserRecord,
+        user: &CurrentUser,
         app_data: Option<Value>,
         session: &Session,
         config: &AccountsConfig,
     ) -> Result<TokenPair, AuthError> {
-        let data = json!({ "username": user.username, "role": user.role });
-        let mut access_data = data.clone();
+        let (username, role) = (user.username.as_deref(), user.role.as_deref());
+        let refresh_data = user_data(username, role, &[]);
+        let mut access_data = user_data(username, role, &user.permissions);
         if let Some(app_data) = app_data {
             access_data[CurrentUser::APP_DATA] = app_data;
         }
@@ -207,7 +201,7 @@ impl AuthService {
             access: duration(config.access_ttl)?,
             refresh: duration(config.refresh_ttl)?,
         };
-        self.sign_pair(&user.id, access_data, data, ttl, Some(session))
+        self.sign_pair(&user.id, access_data, refresh_data, ttl, Some(session))
     }
 
     /// Verifies an access token and returns its claims.
@@ -284,10 +278,19 @@ impl AuthService {
     }
 }
 
+/// The claims that [`CurrentUser`] reads.
+fn user_data(username: Option<&str>, role: Option<&str>, permissions: &[String]) -> Value {
+    let mut data = json!({ "username": username, "role": role });
+    if !permissions.is_empty() {
+        data["permissions"] = json!(permissions);
+    }
+    data
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::DefaultRoles;
+    use crate::Permission;
 
     fn service() -> AuthService {
         AuthService::new(generate_secret()).unwrap()
@@ -304,7 +307,7 @@ mod tests {
     #[test]
     fn token_types_are_not_interchangeable() {
         let auth = service();
-        let pair = auth.token_pair("1", "ana", &DefaultRoles::Admin).unwrap();
+        let pair = auth.token_pair("1", "ana", Role::ADMIN).unwrap();
         let claims = auth.verify_access_token(&pair.access_token).unwrap();
         assert_eq!(claims.sub, "1");
         assert_eq!(claims.data["role"], "admin");
@@ -330,14 +333,17 @@ mod tests {
     }
 
     #[test]
-    fn refresh_keeps_guest_role_and_lifetime() {
+    fn refresh_keeps_role_and_lifetime() {
+        const PLAY: Permission = Permission::new("play");
+        const PLAYER: Role = Role::new("player").can(&[PLAY]);
         let auth = service();
-        let pair = auth.guest_token_pair("g1", "guest").unwrap();
+        let pair = auth.token_pair("1", "ana", PLAYER).unwrap();
         let renewed = auth.refresh(&pair.refresh_token).unwrap();
         let access = auth.verify_access_token(&renewed.access_token).unwrap();
-        assert_eq!(access.data["role"], "guest");
+        let user = CurrentUser::from(access);
+        assert!(user.has_role(PLAYER) && user.can(PLAY));
         let refresh = auth.verify_refresh_token(&renewed.refresh_token).unwrap();
-        assert_eq!(refresh.exp - refresh.iat, 3600);
+        assert_eq!(refresh.exp - refresh.iat, 7 * 24 * 3600);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use futures::TryStreamExt;
 use mongodb::{
     Collection,
     bson::{DateTime, Document, doc, oid::ObjectId},
@@ -36,7 +37,7 @@ struct UserDocument {
 }
 
 impl MongoUsers {
-    /// Opens the collection and makes usernames and emails unique.
+    /// Opens the collection and creates its indexes. Usernames and emails are unique.
     pub async fn new(db: &Db) -> Result<Self, DbError> {
         let users = db.client.database(&db.db_name).collection("auth_users");
         for name in ["username", "email"] {
@@ -47,6 +48,7 @@ impl MongoUsers {
                 .build();
             create_index(&users, doc! { name: 1 }, unique_if_set).await?;
         }
+        create_index(&users, doc! { "role": 1 }, IndexOptions::default()).await?;
         Ok(Self(users))
     }
 
@@ -107,6 +109,16 @@ impl UserStore for MongoUsers {
 
     async fn find_by_email(&self, email: &str) -> Result<Option<UserRecord>, StoreError> {
         self.find(doc! { "email": email }).await
+    }
+
+    async fn find_by_role(&self, role: &str) -> Result<Vec<UserRecord>, StoreError> {
+        let users = self.0.find(doc! { "role": role }).await;
+        let users: Vec<UserDocument> = users
+            .map_err(store_error)?
+            .try_collect()
+            .await
+            .map_err(store_error)?;
+        Ok(users.into_iter().map(Into::into).collect())
     }
 
     async fn create(&self, user: NewUser) -> Result<UserRecord, StoreError> {

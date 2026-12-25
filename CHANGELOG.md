@@ -14,15 +14,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   implement them for MongoDB.
 - Usernames are optional with `username_required: false`, or `USERNAME_REQUIRED=false` in generated
   projects. `change_username` sets, changes or removes one.
+- Roles with permissions: `SUPER_ADMIN`, `ADMIN` and `USER`, plus your own, registered with
+  `with_roles`. Check them with `CurrentUser::require`, or `RequirePermission` for a whole section.
+- `Accounts::acting_as`: lets users block, delete, create or promote others within the limits of their
+  own role. The last super admin cannot be removed. `Accounts::as_system` does the same without
+  checks, for the app itself.
+- `Accounts::require_now` checks a permission in the database instead of the token, for sensitive
+  actions.
 - `TokenData`: your own data in tokens, such as the company of a user. It is loaded at login and at
-  each refresh, and handlers read it with `guard.read_data()`.
+  each refresh, and handlers read it with `user.read_data()`.
 - `OwnedRepository`, from `MongoRepository::owned_by`: items that belong to a user or a company. It
   only works after naming the owner with `of(...)`, so a query cannot forget it.
 - Cookie sessions as an alternative to JWT: `SessionMiddleware`, `SessionConfig` and
   `CrossOriginProtection` against cross-site requests.
 - `new --auth session` generates a project that uses them. `--auth` alone still means JWT.
 - Generated projects have `/auth/register`, `/auth/me`, `/auth/password`, `/auth/logout` and
-  `/auth/logout-all`, and create the first admin from `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+  `/auth/logout-all`, and create the first super admin from `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
 - Email verification with a link or a code, confirmed with the password, sent through your own `Mailer`. When it is required, as
   in generated projects, strangers cannot find out whether an email has an account.
 - Password reset with a link by email, and an email whenever a password changes.
@@ -37,9 +44,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Guards provide a `CurrentUser`, the same for JWT and sessions. Use `guard.id` and
-  `guard.username`, an `Option`, instead of `guard.user_id()` and `guard.username()`. The raw `Claims` are
-  still in the request extensions.
+- Handlers take a `CurrentUser`, the same for JWT and sessions, instead of a guard. Use `user.id` and
+  `user.username`, an `Option`, instead of `guard.user_id()` and `guard.username()`. The raw `Claims`
+  are still in the request extensions.
+- Roles are constants with permissions, instead of enums from a macro. To move over:
+
+  | Before | Now |
+  |---|---|
+  | `define_custom_roles! { AppRoles { Editor => EditorRole } }` | `const EDITOR: Role = Role::new("editor").can(&[EDIT_POSTS]);` |
+  | `guard: RequireAuth` | `user: CurrentUser` |
+  | `guard: RequireAdmin`, `AuthGuard<EditorRole>`, `AnyOf` | `user.require(EDIT_POSTS)?` in the handler |
+  | `token_pair(id, name, &DefaultRoles::Admin)` | `token_pair(id, name, Role::ADMIN)` |
+
+- Admins have every permission. `RequireUser` used to reject them.
 - Generated projects have a `src/server/` folder with `server.rs`, `cors.rs` and `config.rs`.
 - `smith-auth` is organized into `accounts`, `auth`, `stores` and `common`. Items are still exported
   from the crate root.
@@ -48,7 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- `GuardClaims`. Its methods are now on `CurrentUser`.
+- `AuthGuard` and its aliases, `AnyOf`, `define_custom_roles!`, `create_auth_aliases!`, `RoleType`,
+  `DefaultRoles` and `GuardClaims`, replaced as described above.
+- The `guest` role and `guest_token_pair`. For visitors without an account, define a role of your own
+  and use `token_pair`.
 - The development login (`DEV_USERNAME` and `DEV_PASSWORD`) in generated projects.
 
 ## [0.5.0] - Unreleased

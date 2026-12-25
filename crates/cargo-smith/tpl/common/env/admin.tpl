@@ -1,7 +1,6 @@
 
-# This admin is created at startup if the username does not exist yet. Without a
-# username, the email is used instead.
-# Changing the password here later has no effect.
+# This super admin is created at startup if there is none yet. Leave the username or
+# the email empty to do without it. Changing these later has no effect.
 ADMIN_USERNAME=admin
 ADMIN_EMAIL=
 ADMIN_PASSWORD={{admin_password}}

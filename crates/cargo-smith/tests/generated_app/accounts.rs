@@ -120,3 +120,10 @@ pub fn check(app: &Server, admin_password: &str) {
     );
     assert_eq!(status, 200, "{body}");
 }
+
+/// Ana chose the role "admin" when registering, which must have had no effect.
+pub fn check_role(app: &Server, credentials: &str) {
+    let (_, body) = app.call("GET", "/auth/me", credentials, Value::Null);
+    assert_eq!(body["data"]["username"], "ana");
+    assert_eq!(body["data"]["role"], "user");
+}

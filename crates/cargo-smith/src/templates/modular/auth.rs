@@ -44,6 +44,7 @@ fn write_feature(root: &Path, mode: AuthMode, values: &[(&str, &str)]) -> Result
         ("mod.rs", auth::MOD),
         ("controller.rs", controller),
         ("mailer.rs", auth::MAILER),
+        ("roles.rs", auth::ROLES),
         ("service.rs", &service),
         ("model.rs", &model),
         ("routes.rs", routes),

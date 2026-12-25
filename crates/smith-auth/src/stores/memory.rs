@@ -45,6 +45,15 @@ impl UserStore for MemoryUsers {
         Ok(self.find(|user| user.email.as_deref() == Some(email)))
     }
 
+    async fn find_by_role(&self, role: &str) -> Result<Vec<UserRecord>, StoreError> {
+        let users = lock(&self.0);
+        Ok(users
+            .iter()
+            .filter(|user| user.role == role)
+            .cloned()
+            .collect())
+    }
+
     async fn create(&self, user: NewUser) -> Result<UserRecord, StoreError> {
         let mut users = lock(&self.0);
         if user.username.is_some() && users.iter().any(|other| other.username == user.username) {

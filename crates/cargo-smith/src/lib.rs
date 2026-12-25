@@ -20,11 +20,8 @@ pub use smith_auth::{CrossOriginProtection, SessionConfig, SessionMiddleware, To
 pub use async_trait::async_trait;
 pub use smith_auth::{Email, MailError, Mailer, Message};
 
-// Guards & Roles
-pub use smith_auth::{Admin, DefaultRoles, Guest, Role, User};
-pub use smith_auth::{AnyOf, AuthGuard, HasRole};
-pub use smith_auth::{RequireAdmin, RequireAnyRole, RequireAuth, RequireGuest, RequireUser};
-pub use smith_auth::{create_auth_aliases, define_custom_roles};
+// Roles
+pub use smith_auth::{ActingAs, AsSystem, Permission, RequirePermission, Role};
 
 // Database
 pub use database::mongo::{Db, MongoRepository, MongoSessions, MongoUsers, MongoVerifications};

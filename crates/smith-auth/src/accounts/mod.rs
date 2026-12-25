@@ -2,6 +2,8 @@
 
 #[allow(clippy::module_inception)]
 pub mod accounts;
+pub mod acting_as;
+pub mod as_system;
 pub mod config;
 pub mod cookie;
 mod email;
@@ -10,6 +12,7 @@ pub mod mailer;
 mod messages;
 mod password_reset;
 pub mod registration;
+mod roles;
 mod sessions;
 pub mod token_data;
 mod tokens;
@@ -28,7 +31,7 @@ pub(crate) mod test_utils {
     use super::Accounts;
     use super::mailer::{Email, MailError, Mailer, Message};
     use crate::common::lock;
-    use crate::{MemorySessions, MemoryUsers, NewUser, Registration, UserRecord};
+    use crate::{MemorySessions, MemoryUsers, NewUser, Registration, Role, UserRecord};
 
     pub const PASSWORD: &str = "correct horse";
     /// The email of `registration("ana", ...)`.
@@ -89,12 +92,17 @@ pub(crate) mod test_utils {
 
     /// A stored user without the cost of hashing a password.
     pub async fn stored_user(accounts: &Accounts) -> UserRecord {
+        user_with_role(accounts, "ana", Role::USER).await
+    }
+
+    /// Like [`stored_user`], with another name and role.
+    pub async fn user_with_role(accounts: &Accounts, name: &str, role: Role) -> UserRecord {
         let user = NewUser {
-            username: Some("ana".into()),
+            username: Some(name.into()),
             email: None,
             email_verified_at: None,
             password_hash: None,
-            role: "user".into(),
+            role: role.as_str().into(),
         };
         accounts.inner.users.create(user).await.unwrap()
     }
