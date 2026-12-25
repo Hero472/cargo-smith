@@ -1,10 +1,4 @@
 
-# This super admin is created at startup if there is none yet. Leave the username or
-# the email empty to do without it. Changing these later has no effect.
-ADMIN_USERNAME=admin
-ADMIN_EMAIL=
-ADMIN_PASSWORD={{admin_password}}
-
 # Set to true only behind a reverse proxy that sets X-Forwarded-For, so that
 # repeated requests are counted per client and not for the proxy.
 BEHIND_PROXY=false

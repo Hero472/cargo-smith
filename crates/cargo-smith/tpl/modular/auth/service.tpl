@@ -1,13 +1,16 @@
+use std::io;
+
 use cargo_smith::{
     Accounts, AccountsConfig, AppError, Config, Db, MongoSessions, MongoUsers,
-    MongoVerifications, Registration,
+    MongoVerifications, Role,
 };
 
 use super::mailer::ConsoleMailer;
+use crate::server::config;
 
-/// Opens the stored users and logins, and creates the first admin.
+/// Opens the stored users and logins.
 pub async fn accounts(db: &Db) -> Result<Accounts, AppError> {
-    let config = AccountsConfig {
+    let settings = AccountsConfig {
         username_required: Config::get_or("USERNAME_REQUIRED", "true") == "true",
         verified_email_required: Config::get_or("VERIFIED_EMAIL_REQUIRED", "true") == "true",
         ..Default::default()
@@ -15,23 +18,25 @@ pub async fn accounts(db: &Db) -> Result<Accounts, AppError> {
     let accounts = Accounts::with_config(
         MongoUsers::new(db).await?,
         MongoSessions::new(db).await?,
-        config,
+        settings,
     )
     .with_email(MongoVerifications::new(db).await?, ConsoleMailer)
     .with_roles(super::roles::ROLES);
-    create_admin(&accounts).await?;
     Ok(accounts)
 }
 
-/// Does nothing if there is a super admin already, whatever their name is.
-async fn create_admin(accounts: &Accounts) -> Result<(), AppError> {
-    let setting = |key| Some(Config::get_or(key, "")).filter(|value| !value.is_empty());
-    let (username, email) = (setting("ADMIN_USERNAME"), setting("ADMIN_EMAIL"));
-    if let Some(password) = setting("ADMIN_PASSWORD")
-        && (username.is_some() || email.is_some())
-    {
-        let admin = Registration { username, email, password };
-        accounts.create_first_admin(admin).await?;
-    }
+/// Gives an existing user all the power. Register first, then run on the server:
+/// `cargo run -- make-admin ana`
+pub async fn make_admin(name: &str) -> io::Result<()> {
+    let db = config::database().await?;
+    let accounts = accounts(&db).await.map_err(io::Error::other)?;
+    let user = accounts.find_user(name).await.map_err(io::Error::other)?;
+    let user = user.ok_or_else(|| io::Error::other("no such user, register first"))?;
+    let system = accounts.as_system();
+    system
+        .change_role(&user.id, Role::SUPER_ADMIN)
+        .await
+        .map_err(io::Error::other)?;
+    println!("{name} is a super admin now");
     Ok(())
 }

@@ -26,10 +26,15 @@ pub fn run(project_name: &str, options: ProjectOptions) -> Result<()> {
         Some(AuthMode::Jwt) => (server::SERVER_JWT, server::CORS),
         Some(AuthMode::Session) => (server::SERVER_SESSION, server::CORS_SESSION),
     };
+    let main = if options.auth.is_some() {
+        modular::MAIN_AUTH
+    } else {
+        modular::MAIN
+    };
     let files = [
         ("Cargo.toml", common::CARGO_TOML),
         (".gitignore", common::GITIGNORE),
-        ("src/main.rs", modular::MAIN),
+        ("src/main.rs", main),
         ("src/lib.rs", modular::LIB),
         ("src/server/mod.rs", server::MOD),
         ("src/server/server.rs", server),

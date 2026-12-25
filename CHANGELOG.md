@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CrossOriginProtection` against cross-site requests.
 - `new --auth session` generates a project that uses them. `--auth` alone still means JWT.
 - Generated projects have `/auth/register`, `/auth/me`, `/auth/password`, `/auth/logout` and
-  `/auth/logout-all`, and create the first super admin from `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+  `/auth/logout-all`. `cargo run -- make-admin ana` makes a registered user a super admin.
 - Email verification with a link or a code, confirmed with the password, sent through your own `Mailer`. When it is required, as
   in generated projects, strangers cannot find out whether an email has an account.
 - Password reset with a link by email, and an email whenever a password changes.

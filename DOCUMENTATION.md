@@ -188,8 +188,9 @@ It has these routes:
 
 Login, verified emails and permissions work as described in the guides, with two differences: emails must be
 verified before the first login (`VERIFIED_EMAIL_REQUIRED`), and the settings come from `.env`, where each has
-a comment. If you set `ADMIN_EMAIL`, the first admin has to verify it too: post it to
-`/auth/verify-email/resend`.
+a comment.
+
+For the first admin, register and then run `cargo run -- make-admin ana` on the server.
 
 There are no routes yet for teams, Google, two-factor login or managing users. Write your own with the
 [guides](crates/smith-auth/README.md#guides).

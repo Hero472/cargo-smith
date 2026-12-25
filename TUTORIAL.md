@@ -25,9 +25,7 @@ curl http://127.0.0.1:8080/health
 # OK
 ```
 
-`new --auth` also wrote a `.env` file with a random `JWT_SECRET` and the password of the first
-admin.
-Git ignores it. `HOST`, `PORT` and the database settings are configured there too.
+`new --auth` also wrote a `.env` file with a random `JWT_SECRET`. Git ignores it. `HOST`, `PORT` and the database settings are configured there too.
 
 ## 2. Register and log in
 
@@ -134,7 +132,14 @@ pub async fn delete(
 }
 ```
 
-Ana now gets a 403. Sellers and admins can delete: log in as `admin` with `ADMIN_PASSWORD` from `.env`.
+Ana now gets a 403, because only sellers and admins can delete. Make her an admin, with a command that only
+works on the server:
+
+```bash
+cargo run -- make-admin ana
+```
+
+After logging in again, she can.
 
 `CurrentUser` also tells who is calling, with `user.id` and `user.username`. To let an admin make Ana
 a seller, see [acting on other users](crates/smith-auth/docs/roles.md#acting-on-other-users).
