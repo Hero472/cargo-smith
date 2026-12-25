@@ -9,6 +9,7 @@ use super::registration::Registration;
 use super::token_data::{LoadJson, TokenData};
 use super::validation;
 use crate::auth::password;
+use crate::providers::ProviderSettings;
 use crate::roles::RoleSet;
 use crate::stores::{
     NewUser, SessionStore, StoreError, TeamStore, UserChange, UserRecord, UserStore,
@@ -31,6 +32,7 @@ pub struct Accounts {
     pub(super) token_data: Option<Arc<dyn LoadJson>>,
     pub(crate) roles: RoleSet,
     pub(crate) teams: Option<Arc<TeamSettings>>,
+    pub(crate) providers: Option<Arc<ProviderSettings>>,
 }
 
 pub(super) struct Inner {
@@ -64,6 +66,7 @@ impl Accounts {
             token_data: None,
             roles: RoleSet::new(&[]),
             teams: None,
+            providers: None,
         }
     }
 
@@ -95,6 +98,14 @@ impl Accounts {
     pub fn with_teams(mut self, store: impl TeamStore, roles: &[Role]) -> Self {
         self.teams = Some(Arc::new(TeamSettings::new(store, roles)));
         self
+    }
+
+    pub(crate) fn email_required(&self) -> bool {
+        self.inner.config.email_required
+    }
+
+    pub(crate) fn verified_email_required(&self) -> bool {
+        self.inner.config.verified_email_required
     }
 
     pub(crate) fn admins_enter_teams(&self) -> bool {
@@ -154,7 +165,7 @@ impl Accounts {
     }
 
     /// Counts a request that anyone can make, without being logged in.
-    pub(super) fn limit_requests(&self, ip: Option<IpAddr>) -> Result<(), AuthError> {
+    pub(crate) fn limit_requests(&self, ip: Option<IpAddr>) -> Result<(), AuthError> {
         let limit = self.inner.config.request_limits.per_ip;
         self.inner.requests.attempt_ip(ip, limit)
     }
@@ -198,6 +209,16 @@ impl Accounts {
             StoreError::DuplicateEmail => AuthError::EmailTaken,
             other => other.into(),
         })
+    }
+
+    /// An email in the form it is stored in, or `None` if it is not acceptable.
+    pub(crate) fn usable_email(&self, email: &str) -> Option<String> {
+        let email = validation::normalize(email);
+        validation::check_email(&email).is_ok().then_some(email)
+    }
+
+    pub(crate) async fn create_new_user(&self, user: NewUser) -> Result<UserRecord, StoreError> {
+        self.inner.users.create(user).await
     }
 
     /// Finds a user by ID, for example to show the members of a team.
@@ -278,7 +299,9 @@ impl Accounts {
     /// Changes a password and ends all logins of the user, including the current one.
     /// After [`with_email`](Self::with_email), it also tells the user by email.
     ///
-    /// Wrong current passwords are limited like failed logins.
+    /// Wrong current passwords are limited like failed logins. Users without a password,
+    /// who log in with a [provider](Self::with_providers), create their first one with
+    /// [`request_password_reset`](Self::request_password_reset).
     pub async fn change_password(
         &self,
         user_id: &str,
@@ -288,13 +311,7 @@ impl Accounts {
         validation::check_password(new, self.inner.config.min_password_length)?;
         let user = self.inner.users.find_by_id(user_id).await?;
         let user = user.ok_or(AuthError::Unauthorized("user no longer exists"))?;
-        // Apart from logins, so strangers have no effect here.
-        let attempts = format!("change password: {user_id}");
-        self.inner.limiter.attempt(&attempts, None)?;
-        if !password::verify_async(current, user.password_hash.as_deref()).await? {
-            return Err(AuthError::Forbidden("wrong current password".into()));
-        }
-        self.inner.limiter.succeeded(&attempts, None);
+        self.check_own_password(&user, current).await?;
 
         let hash = password::hash_async(new).await?;
         self.inner
@@ -303,6 +320,27 @@ impl Accounts {
             .await?;
         self.logout_everywhere(user_id).await?;
         self.password_changed(&user).await
+    }
+
+    /// Asks a user who is logged in for their password again.
+    pub(crate) async fn check_own_password(
+        &self,
+        user: &UserRecord,
+        password: &str,
+    ) -> Result<(), AuthError> {
+        if user.password_hash.is_none() {
+            return Err(AuthError::Forbidden(
+                "you have no password yet, create one with a password reset".into(),
+            ));
+        }
+        // Apart from logins, so strangers have no effect here.
+        let attempts = format!("own password: {}", user.id);
+        self.inner.limiter.attempt(&attempts, None)?;
+        if !password::verify_async(password, user.password_hash.as_deref()).await? {
+            return Err(AuthError::Forbidden("wrong current password".into()));
+        }
+        self.inner.limiter.succeeded(&attempts, None);
+        Ok(())
     }
 
     /// Changes a username, or removes it with `None`. Returns `false` if there is no
@@ -392,6 +430,17 @@ mod tests {
                 Err(AuthError::Unauthorized("invalid credentials"))
             ));
         }
+    }
+
+    #[actix_web::test]
+    async fn users_without_a_password_cannot_change_it() {
+        let accounts = accounts();
+        let user = stored_user(&accounts).await;
+        let change = accounts.change_password(&user.id, "", "a new password");
+        let Err(AuthError::Forbidden(text)) = change.await else {
+            panic!("changed a password that does not exist");
+        };
+        assert!(text.contains("no password yet"), "{text}");
     }
 
     #[actix_web::test]

@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Accounts::acting_as`: lets users block, delete, create or promote others within the limits of their
   own role. The last super admin cannot be removed. `Accounts::as_system` does the same without
   checks, for the app itself.
+- Log in with Google, GitHub, Discord or your own `Provider`, with `with_providers`. The three need the
+  feature `oauth` of `smith-auth`. Users can connect and disconnect providers, and are told by email.
+  An account with the same email is never joined automatically. Only `MemoryIdentities` stores the
+  connections so far; for a database, implement `IdentityStore`.
 - `Teams`: users have a role in each team that only counts there, with roles you define and a leader.
   Administrators manage teams but do not see their data, unless `admins_enter_teams` is set. Set them
   up with `with_teams` and a `TeamStore`, such as `MongoTeams` or `MemoryTeams`.
@@ -68,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `smith-auth` is organized into `accounts`, `auth`, `stores` and `common`. Items are still exported
   from the crate root.
 - Custom middleware must store a `CurrentUser` in the request extensions instead of `Claims`.
+- Resetting a password also disconnects all providers.
 - `Claims` has new optional fields: `iss`, `aud`, `sid` and `jti`.
 
 ### Removed

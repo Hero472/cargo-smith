@@ -51,6 +51,9 @@ impl Accounts {
     /// Sets a new password with the token from the link, and ends all logins of the
     /// user. The link works once, for an hour.
     ///
+    /// It also disconnects all [providers](Self::with_providers), as one may belong to
+    /// whoever had access to the account. The user can connect theirs again.
+    ///
     /// It also verifies the email, since the user received the link there. This is
     /// how to recover an email that someone else registered with. A blocked user
     /// stays blocked.
@@ -92,6 +95,9 @@ impl Accounts {
         }
 
         // 3. Shut out whoever knew the old password, and let the user in
+        if let Some(providers) = &self.providers {
+            providers.store.disconnect_all(&user.id).await?;
+        }
         self.logout_everywhere(&user.id).await?;
         self.discard_links(&link.email, Purpose::VerifyEmail)
             .await?;

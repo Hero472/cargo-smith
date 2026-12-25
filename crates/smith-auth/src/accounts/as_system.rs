@@ -97,6 +97,9 @@ impl AsSystem<'_> {
         if let Some(teams) = &accounts.teams {
             teams.store.remove_user(user_id).await?;
         }
+        if let Some(providers) = &accounts.providers {
+            providers.store.disconnect_all(user_id).await?;
+        }
         if let Some(email) = &accounts.email {
             email.verifications.delete_for_user(user_id).await?;
         }

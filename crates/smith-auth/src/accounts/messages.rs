@@ -68,6 +68,18 @@ impl Accounts {
         self.email.as_deref().ok_or(AuthError::EmailNotConfigured)
     }
 
+    /// Sends a message to a user, if they have an email and emails are set up.
+    pub(crate) fn notify_in_background(&self, user: &UserRecord, message: Message) {
+        let (Some(_), Some(address)) = (&self.email, user.email.clone()) else {
+            return;
+        };
+        let (accounts, user) = (self.clone(), user.clone());
+        in_background(async move {
+            let sender = accounts.email_sender()?;
+            sender.send(&user, &address, message).await
+        });
+    }
+
     /// Stores a new link for an address and returns its token, unless too many were
     /// sent already.
     pub(super) async fn create_link(
