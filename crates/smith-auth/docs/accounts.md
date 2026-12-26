@@ -8,9 +8,12 @@
 
 ## Registering and logging in
 
-[Getting started](getting-started.md) has both. The details:
+The [ready-made routes](routes.md) do everything on this page. It explains the details, and how to call `Accounts`
+yourself.
 
-- Users can log in with their username or their email. Both ignore case.
+
+- Users can log in with their username or their email. Both ignore case. With `login_with_email_only`, only the
+  email works.
 - Usernames have 3 to 64 ASCII letters, digits or `. _ - +`. Passwords have at least 8 characters, and at
   most 72 bytes, the limit of bcrypt.
 - `register` always gives the role `user`. For another one, see [roles](roles.md).
@@ -102,8 +105,11 @@ async fn verify(accounts: &Accounts, token: &str, ip: Option<IpAddr>) -> Result<
 - The link should open a page of yours that asks for the password, and posts it with the token.
 - The link works for 24 hours, and the code for 10 minutes and 5 attempts. An address gets at most one message
   a minute, and 5 a day.
-- Users can log in before verifying, unless you set `verified_email_required`. Until `email_verified_at` is
-  set, do not trust the email.
+- For a user who is logged in, `verify_own_email(&user, code)` needs no password.
+- Users can log in before verifying, unless you set `verified_email_required`. Until then the email may belong to
+  someone else, so they cannot turn on two-factor login or connect Google.
+- `login_required` of the [ready-made routes](routes.md#verifying-the-email-first) lets nobody in before that. **With your
+  own middleware**, call `user.require_verified_email()?` where it matters.
 
 ### Forgotten passwords
 
@@ -124,7 +130,7 @@ async fn reset(accounts: &Accounts, token: &str, new: &str) -> Result<(), AuthEr
 - Always answer `forgot` the same: "if this email has an account, a message is on its way".
 - The link works once, for an hour. An address gets at most one a minute, and 3 an hour.
 - A reset ends all logins, disconnects [Google and others](providers.md), and verifies the email. It does not
-  turn off [two-factor login](two-factor.md).
+  turn off [two-factor login](two-factor.md), unless the email was never verified before.
 
 ## Changing and deleting accounts
 

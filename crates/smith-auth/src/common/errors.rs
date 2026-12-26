@@ -8,8 +8,9 @@ use crate::{MailError, Permission, ProviderError, StoreError};
 
 /// Errors produced by authentication and authorization.
 ///
-/// Converts into a JSON `{"message": "..."}` response. Server
-/// errors are logged and hidden behind a generic message.
+/// Converts into a JSON `{"message": "...", "code": "..."}` response. The message is for
+/// people, the [`code`](Self::code) for programs. Server errors are logged and hidden
+/// behind a generic message.
 #[derive(Debug, Error)]
 pub enum AuthError {
     #[error("{0}")]
@@ -36,6 +37,9 @@ pub enum AuthError {
     ProviderInUse,
     #[error("this account is blocked")]
     Blocked,
+    /// The user is logged in, but this needs a verified email.
+    #[error("verify your email first")]
+    EmailNotVerified,
     #[error("too many attempts, try again later")]
     TooManyAttempts {
         /// Seconds to wait, also sent as the `Retry-After` header.
@@ -75,13 +79,35 @@ impl AuthError {
     pub(crate) fn missing(permission: Permission) -> Self {
         Self::Forbidden(format!("requires the permission `{}`", permission.as_str()))
     }
+
+    /// A name for the kind of error that never changes, so a page can react to it or
+    /// translate it. It tells no more than the message.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Unauthorized(_) => "unauthorized",
+            Self::Forbidden(_) => "forbidden",
+            Self::Invalid(_) => "invalid",
+            Self::PasswordTooShort { .. } => "password_too_short",
+            Self::NotFound(_) => "not_found",
+            Self::UsernameTaken => "username_taken",
+            Self::EmailTaken => "email_taken",
+            Self::AccountExists => "account_exists",
+            Self::ProviderInUse => "provider_in_use",
+            Self::Blocked => "blocked",
+            Self::EmailNotVerified => "email_not_verified",
+            Self::TooManyAttempts { .. } => "too_many_attempts",
+            Self::Provider(ProviderError::Rejected) => "provider_rejected",
+            Self::Provider(ProviderError::Failed(_)) => "provider_failed",
+            _ => "internal",
+        }
+    }
 }
 
 impl ResponseError for AuthError {
     fn status_code(&self) -> StatusCode {
         match self {
             Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
-            Self::Forbidden(_) | Self::Blocked => StatusCode::FORBIDDEN,
+            Self::Forbidden(_) | Self::Blocked | Self::EmailNotVerified => StatusCode::FORBIDDEN,
             Self::Invalid(_) | Self::PasswordTooShort { .. } => StatusCode::BAD_REQUEST,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::UsernameTaken | Self::EmailTaken | Self::AccountExists | Self::ProviderInUse => {
@@ -106,6 +132,6 @@ impl ResponseError for AuthError {
         if let Self::TooManyAttempts { retry_after } = self {
             response.insert_header((header::RETRY_AFTER, retry_after.to_string()));
         }
-        response.json(serde_json::json!({ "message": message }))
+        response.json(serde_json::json!({ "message": message, "code": self.code() }))
     }
 }

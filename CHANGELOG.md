@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Accounts`: registration with email, login, password change, logout, "log out everywhere", and
   blocking and deleting users, for any database through the `UserStore` and `SessionStore` traits. `MongoUsers` and `MongoSessions`
   implement them for MongoDB.
+- `AuthRoutes` in `smith-auth`: ready-made routes for registering, logging in, emails, passwords, two-factor login
+  and providers, with cookies or tokens, and `login_required` for your own routes.
+- With `AuthRoutes`, users can log in but do nothing else until their email is verified. Turn it off with
+  `verified_email_only: false`. With your own middleware, use `CurrentUser::require_verified_email`.
+- `login_with_email_only`, `Accounts::check_password`, `Accounts::verify_own_email` and
+  `Accounts::available_providers`.
+- Errors of `smith-auth` have a fixed `code` next to the message, also from `AuthError::code`.
 - `SqlStore` in `smith-auth`: everything in PostgreSQL, SQLite or Turso, with the feature `postgres`,
   `sqlite` or `turso`. It takes the connections that an app already has, and creates its own tables.
 - Usernames are optional with `username_required: false`, or `USERNAME_REQUIRED=false` in generated
@@ -27,7 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the connections, but nothing does for MongoDB yet.
 - Two-factor login with codes from an app and recovery codes, with `with_two_factor`. `login` returns
   `Login::CodeNeeded` for users who turned it on, and `finish_login` takes the code. Logins with a
-  provider need it too. Admins can turn it off for users who lost their phone. `SqlStore` and
+  provider need it too. It needs a verified email, as does connecting a provider, so nobody can lock out the owner of an
+  email they registered with. Admins can turn it off for users who lost their phone. `SqlStore` and
   `MemoryTwoFactor` store it, but nothing does for MongoDB yet.
 - `Teams`: users have a role in each team that only counts there, with roles you define and a leader.
   Administrators manage teams but do not see their data, unless `admins_enter_teams` is set. Set them

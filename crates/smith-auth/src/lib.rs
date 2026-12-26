@@ -10,6 +10,7 @@
 //! * [`Accounts::with_two_factor`] asks users who want it for a code from their phone too.
 //! * [`Teams`] groups users, with a role in each team that only counts there.
 //! * [`TokenData`] adds your own data to tokens, such as the company of a user.
+//! * [`AuthRoutes`] adds all of this to an app as ready-made routes. Or write your own:
 //! * [`JwtMiddleware`] or [`SessionMiddleware`] authenticates requests and
 //!   provides the [`CurrentUser`]. With sessions, also use [`CrossOriginProtection`].
 //! * [`Role`] and [`Permission`] say who may do what. Check them with
@@ -49,6 +50,7 @@ pub mod auth;
 pub mod common;
 pub mod providers;
 pub mod roles;
+pub mod routes;
 pub mod stores;
 pub mod teams;
 pub mod two_factor;
@@ -87,6 +89,9 @@ pub use common::middleware::jwt::JwtMiddleware;
 pub use common::middleware::permission::RequirePermission;
 pub use common::middleware::session::SessionMiddleware;
 
+// Ready-made routes
+pub use routes::{AuthRoutes, LoginRequired};
+
 // Errors
 pub use common::errors::AuthError;
 
@@ -115,6 +120,8 @@ mod guides {
     struct Readme;
     #[doc = include_str!("../docs/getting-started.md")]
     struct GettingStarted;
+    #[doc = include_str!("../docs/routes.md")]
+    struct Routes;
     #[doc = include_str!("../docs/how-it-works.md")]
     struct HowItWorks;
     #[doc = include_str!("../docs/accounts.md")]

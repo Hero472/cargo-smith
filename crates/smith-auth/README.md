@@ -5,6 +5,21 @@ Users and login for [Actix Web](https://actix.rs), with any database.
 You get registration, login, logout, forgotten passwords, roles, teams, "Log in with Google" and two-factor
 login. It runs inside your app, so there is no extra server and no service to pay for.
 
+Login for a whole app, with routes to register, log in, reset passwords and so on:
+
+```rust
+use actix_web::web::{self, ServiceConfig};
+use smith_auth::{Accounts, AuthRoutes, SessionConfig};
+
+fn routes(cfg: &mut ServiceConfig, accounts: Accounts) {
+    let auth = AuthRoutes::cookies(accounts, SessionConfig::default()); // or `tokens`
+    cfg.service(web::scope("/auth").configure(auth.routes()))
+        .service(web::scope("/posts").wrap(auth.login_required())/* your routes */);
+}
+```
+
+And in your handlers:
+
 ```rust
 use smith_auth::{AuthError, CurrentUser, Permission};
 
@@ -24,6 +39,7 @@ async fn edit_post(user: CurrentUser) -> Result<String, AuthError> { // 401 with
 | I want to... | Read |
 |---|---|
 | See a complete app | [Getting started](docs/getting-started.md) |
+| Have all routes ready-made, and call them from my page | [Ready-made routes](docs/routes.md) |
 | Understand what happens inside | [How it works](docs/how-it-works.md) |
 | Verify emails, reset passwords, change settings | [Users, passwords and emails](docs/accounts.md) |
 | Choose between JWT and cookies, or put my own data in the token | [Tokens and sessions](docs/tokens-and-sessions.md) |
@@ -42,10 +58,12 @@ Every function is described on [docs.rs](https://docs.rs/smith-auth).
 
 | | |
 |---|---|
+| All of it as routes | `AuthRoutes::cookies(accounts, config)` or `AuthRoutes::tokens(accounts, jwt)` |
 | Register, log in | `accounts.register(registration, ip)`, `accounts.login(name, password, ip)` |
 | Stay logged in | `accounts.issue_tokens(&auth, &user)` or `accounts.start_session(&user, ttl)` |
 | Log out | `accounts.logout(&user)`, `accounts.logout_everywhere(&user.id)` |
 | Passwords | `accounts.change_password(...)`, `request_password_reset(...)`, `reset_password(...)` |
+| Is it really them? | `accounts.check_password(&user, password)`, before something important |
 | May they do this? | `user.require(PERMISSION)?`, or `accounts.require_now(&user, PERMISSION)` for the latest |
 | Someone acts on another user | `accounts.acting_as(&user).block(...)`, `delete_user`, `change_role`, `create_user` |
 | The app acts by itself | `accounts.as_system()`, the same without checks |

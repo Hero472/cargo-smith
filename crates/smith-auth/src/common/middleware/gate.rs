@@ -19,8 +19,8 @@ pub trait Gate: Clone + 'static {
 
 /// Runs a [`Gate`] before the wrapped service.
 pub struct GateService<S, G> {
-    pub(super) service: Rc<S>,
-    pub(super) gate: G,
+    pub(crate) service: Rc<S>,
+    pub(crate) gate: G,
 }
 
 impl<S, B, G> Service<ServiceRequest> for GateService<S, G>

@@ -178,8 +178,7 @@ impl Accounts {
         if user.is_blocked() {
             return Err(AuthError::Blocked);
         }
-        let verified = user.email.is_none() || user.email_verified_at.is_some();
-        if self.verified_email_required() && !verified {
+        if self.verified_email_required() && user.email_unverified() {
             return Err(AuthError::Unauthorized("the email is not verified yet"));
         }
         Ok(ProviderLogin {

@@ -7,9 +7,10 @@
       [databases](databases.md).
 - [ ] **Secrets from the environment**, not from the code: `JWT_SECRET` and the key of `with_two_factor`. Keep a
       copy, because losing them logs everyone out, or breaks two-factor login.
-- [ ] **`client_ip(&req, true)` behind a reverse proxy**, and `false` without one. The wrong one makes the limits
+- [ ] **`AuthRoutes::behind_proxy()` or `client_ip(&req, true)` behind a reverse proxy**, and neither without one. The wrong one makes the limits
       count the proxy instead of the client, or lets clients invent their address.
-- [ ] With cookies: `secure: true`, and `CrossOriginProtection` around the whole app.
+- [ ] With cookies: `secure: true`, and `CrossOriginProtection` around the whole app. `AuthRoutes::cookies` protects its
+      own routes and those with `login_required`.
 - [ ] **Your `Mailer` sends real emails** and never logs them. The links and codes in them are secret.
 - [ ] **Someone looked at every route**: does it need a login, a permission, or a team member?
 - [ ] The admins have long passwords, and [two-factor login](two-factor.md) if you offer it.

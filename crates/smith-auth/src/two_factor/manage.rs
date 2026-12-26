@@ -26,8 +26,9 @@ impl Accounts {
     ///
     /// # Errors
     /// [`AuthError::Forbidden`] if the password is wrong or missing, or the login too old,
-    /// [`AuthError::TooManyAttempts`] after wrong passwords, and [`AuthError::Invalid`] if it
-    /// is on already.
+    /// [`AuthError::TooManyAttempts`] after wrong passwords, [`AuthError::Invalid`] if it
+    /// is on already, and [`AuthError::EmailNotVerified`] after
+    /// [`with_email`](Self::with_email), because the email may belong to someone else.
     pub async fn start_two_factor(
         &self,
         user: &CurrentUser,
@@ -35,6 +36,7 @@ impl Accounts {
     ) -> Result<String, AuthError> {
         let settings = self.two_factor_settings()?;
         let (user, _) = self.confirm_identity(user, password).await?;
+        self.needs_verified_email(&user)?;
         let secret = codes::new_secret();
         let two_factor = TwoFactor {
             user_id: user.id.clone(),
@@ -72,6 +74,7 @@ impl Accounts {
 
         let settings = self.two_factor_settings()?;
         let user = self.open_login(user).await?.0;
+        self.needs_verified_email(&user)?;
         let started = settings.store.find(&user.id).await?.ok_or(NOT_STARTED)?;
         if started.enabled_at.is_some() {
             return Err(ALREADY_ON);

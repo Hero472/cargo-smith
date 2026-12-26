@@ -13,7 +13,7 @@ use crate::auth::password;
 use crate::stores::{Purpose, UserChange, UserRecord};
 use crate::{AuthError, AuthService};
 
-const REJECTED: AuthError = AuthError::Invalid("invalid or expired link");
+const REJECTED: AuthError = AuthError::Invalid("this link was used already, or is too old");
 
 impl Accounts {
     /// Emails a link to choose a new password. Call it from a request handler.
@@ -58,8 +58,9 @@ impl Accounts {
     /// would be enough to get in.
     ///
     /// It also verifies the email, since the user received the link there. This is
-    /// how to recover an email that someone else registered with. A blocked user
-    /// stays blocked.
+    /// how to recover an email that someone else registered with, so it also turns off
+    /// two-factor login if the email was not verified before. A blocked user stays
+    /// blocked.
     ///
     /// # Errors
     /// [`AuthError::Invalid`] if the token is wrong or expired, and
@@ -90,6 +91,10 @@ impl Accounts {
             return Err(REJECTED);
         }
         if user.email_verified_at.is_none() {
+            // Whoever turned it on never showed that the email is theirs.
+            if let Some(two_factor) = &self.two_factor {
+                two_factor.store.delete(&user.id).await?;
+            }
             let change = UserChange::VerifyEmail {
                 address: link.email.clone(),
                 at: SystemTime::now(),

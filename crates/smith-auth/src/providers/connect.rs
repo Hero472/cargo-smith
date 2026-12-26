@@ -19,7 +19,9 @@ impl Accounts {
     ///
     /// # Errors
     /// [`AuthError::Forbidden`] if the password is wrong or missing, or the login too old,
-    /// and [`AuthError::TooManyAttempts`] after wrong passwords.
+    /// [`AuthError::TooManyAttempts`] after wrong passwords, and
+    /// [`AuthError::EmailNotVerified`] after [`with_email`](Self::with_email), because the
+    /// email may belong to someone else.
     pub async fn start_connecting(
         &self,
         kind: ProviderKind,
@@ -28,7 +30,8 @@ impl Accounts {
     ) -> Result<ProviderStart, AuthError> {
         let settings = self.provider_settings()?;
         let provider = settings.get(kind)?;
-        let (_, session) = self.confirm_identity(user, password).await?;
+        let (user, session) = self.confirm_identity(user, password).await?;
+        self.needs_verified_email(&user)?;
         start(settings, provider, Some(session.id)).await
     }
 
@@ -78,6 +81,7 @@ impl Accounts {
         session_id: &str,
     ) -> Result<ProviderLogin, AuthError> {
         let user = self.user_of_session(session_id).await?.ok_or(ENDED)?;
+        self.needs_verified_email(&user)?;
         let provider = kind.as_str();
         let identity = Identity {
             provider: provider.to_string(),
@@ -110,7 +114,7 @@ impl Accounts {
 mod tests {
     use super::*;
     use crate::accounts::identity::RECENT;
-    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration, session};
+    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration, session, verify};
     use crate::providers::test_utils::{Browser, setup};
     use crate::{AuthService, MemoryVerifications, Session, UserRecord, generate_secret};
     use ProviderKind::{GitHub, Google};
@@ -136,7 +140,9 @@ mod tests {
             .as_system()
             .create_user(ana, crate::Role::USER)
             .await;
-        let ana = session(&accounts, &ana.unwrap()).await;
+        let ana = ana.unwrap();
+        verify(&accounts, &ana).await;
+        let ana = session(&accounts, &ana).await;
         (accounts, inbox, ana)
     }
 

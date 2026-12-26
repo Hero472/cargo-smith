@@ -121,6 +121,7 @@ impl Accounts {
             role: Some(user.role.clone()),
             permissions: role.map_or_else(Vec::new, |role| role.permission_names()),
             session_id: None,
+            email_unverified: user.email_unverified(),
             data: serde_json::Value::Null,
         }
     }

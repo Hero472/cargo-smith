@@ -24,7 +24,7 @@ pub use accounts::Accounts;
 #[cfg(test)]
 pub(crate) mod test_utils {
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use actix_web::rt;
     use async_trait::async_trait;
@@ -33,7 +33,8 @@ pub(crate) mod test_utils {
     use super::mailer::{Email, MailError, Mailer, Message};
     use crate::common::lock;
     use crate::{
-        CurrentUser, MemorySessions, MemoryUsers, NewUser, Registration, Role, UserRecord,
+        CurrentUser, MemorySessions, MemoryUsers, NewUser, Registration, Role, UserChange,
+        UserRecord,
     };
 
     pub const PASSWORD: &str = "correct horse";
@@ -98,6 +99,15 @@ pub(crate) mod test_utils {
         let ttl = Duration::from_secs(60 * 60);
         let cookie = accounts.start_session(user, ttl).await.unwrap();
         accounts.session_user(&cookie).await.unwrap().unwrap()
+    }
+
+    /// As if they had used the link in the email.
+    pub async fn verify(accounts: &Accounts, user: &UserRecord) {
+        let change = UserChange::VerifyEmail {
+            address: user.email.clone().unwrap(),
+            at: SystemTime::now(),
+        };
+        assert!(accounts.inner.users.update(&user.id, change).await.unwrap());
     }
 
     /// A stored user without the cost of hashing a password.
