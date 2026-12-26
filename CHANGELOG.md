@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and providers, with cookies or tokens, and `login_required` for your own routes.
 - With `AuthRoutes`, users can log in but do nothing else until their email is verified. Turn it off with
   `verified_email_only: false`. With your own middleware, use `CurrentUser::require_verified_email`.
+- `UserData` in `smith-auth`: asks users for your own data when they register, such as their company, and keeps it in
+  your own table. Users from Google are asked after they log in.
+- `Events`: tells your app when someone registers, logs in, changes their password, is blocked or deleted.
+- Invitations with `acting_as(&admin).invite(email, role)`. The user chooses the password with a link.
+- `registration_open: false` for apps where only invited people come in, and `allowed_email_domains` for those of one
+  company.
+- `require_two_factor_for`: roles that cannot do anything without two-factor login, such as admins.
+- `min_username_length`, `max_username_length` and `reserved_usernames`.
+- `Times`: how long links, codes and unfinished logins work.
+- `/me` and every login tell in `next_step` what a user still has to do.
 - `login_with_email_only`, `Accounts::check_password`, `Accounts::verify_own_email` and
   `Accounts::available_providers`.
 - Errors of `smith-auth` have a fixed `code` next to the message, also from `AuthError::code`.

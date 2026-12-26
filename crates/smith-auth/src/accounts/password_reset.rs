@@ -6,12 +6,13 @@
 use std::net::IpAddr;
 use std::time::SystemTime;
 
+use super::events::Event;
 use super::mailer::Message;
 use super::messages::in_background;
 use super::{Accounts, validation};
+use crate::AuthError;
 use crate::auth::password;
 use crate::stores::{Purpose, UserChange, UserRecord};
-use crate::{AuthError, AuthService};
 
 const REJECTED: AuthError = AuthError::Invalid("this link was used already, or is too old");
 
@@ -19,8 +20,8 @@ impl Accounts {
     /// Emails a link to choose a new password. Call it from a request handler.
     ///
     /// It answers before looking for the account, so neither the result nor the time
-    /// tells whether there is one. An address gets at most one link a minute and 3
-    /// an hour.
+    /// tells whether there is one. An address gets at most one link a minute, and 3 that
+    /// still work. [Invited](crate::AsSystem::invite) users get none before they accept.
     ///
     /// # Errors
     /// [`AuthError::Invalid`] if it is not an email address, and
@@ -37,7 +38,9 @@ impl Accounts {
         let accounts = self.clone();
         in_background(async move {
             let sender = accounts.email_sender()?;
-            let Some(user) = accounts.inner.users.find_by_email(&email).await? else {
+            let user = accounts.inner.users.find_by_email(&email).await?;
+            // Otherwise an invitation would work for longer than it says.
+            let Some(user) = user.filter(|user| !user.is_invited()) else {
                 return Ok(());
             };
             let token = accounts.create_link(&user, &email, Purpose::ResetPassword, None);
@@ -49,7 +52,7 @@ impl Accounts {
     }
 
     /// Sets a new password with the token from the link, and ends all logins of the
-    /// user. The link works once, for an hour.
+    /// user. The link works once, for an [hour](crate::Times::reset_link).
     ///
     /// It also disconnects all [providers](Self::with_providers), as one may belong to
     /// whoever had access to the account. The user can connect theirs again.
@@ -72,15 +75,8 @@ impl Accounts {
         let users = &self.inner.users;
 
         // 1. Check the link
-        let link = verifications
-            .find_by_token(&AuthService::hash(token))
-            .await?
-            .filter(|v| v.purpose == Purpose::ResetPassword && v.expires_at > SystemTime::now())
-            .ok_or(REJECTED)?;
-        let user = users.find_by_id(&link.user_id).await?;
-        let user = user
-            .filter(|user| user.email.as_ref() == Some(&link.email))
-            .ok_or(REJECTED)?;
+        let found = self.find_link(token, Purpose::ResetPassword, REJECTED);
+        let (link, user) = found.await?;
 
         // 2. Use it up, and change the password
         let hash = password::hash_async(new).await?;
@@ -112,7 +108,9 @@ impl Accounts {
         for name in user.username.iter().chain([&link.email]) {
             self.inner.limiter.reset(name);
         }
-        self.password_changed(&user).await
+        self.password_changed(&user).await?;
+        self.tell_about(&user.id, Event::PasswordChanged).await;
+        Ok(())
     }
 
     /// Cancels pending resets and tells the user, in case it was someone else.
@@ -137,7 +135,7 @@ mod tests {
     use actix_web::rt;
 
     use super::*;
-    use crate::accounts::messages::{RESEND_AFTER, limits};
+    use crate::accounts::messages::{RESEND_AFTER, max_links};
     use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration};
     use crate::{
         AccountsConfig, LoginLimits, MemorySessions, MemoryUsers, MemoryVerifications, Role,
@@ -242,7 +240,7 @@ mod tests {
         let (accounts, inbox, user) = setup().await;
         // After an hour
         let token = request(&accounts, &inbox, 1).await;
-        let (ttl, _) = limits(Purpose::ResetPassword);
+        let ttl = accounts.times().reset_link;
         edit(&accounts, |link| link.expires_at -= ttl).await;
         assert!(accounts.reset_password(&token, NEW).await.is_err());
 
@@ -282,7 +280,7 @@ mod tests {
     async fn limits_links_without_telling() {
         let (accounts, inbox, _) = setup().await;
         let first = request(&accounts, &inbox, 1).await;
-        let (_, max) = limits(Purpose::ResetPassword);
+        let max = max_links(Purpose::ResetPassword);
         for count in 2..=max {
             edit(&accounts, |link| link.sent_at -= RESEND_AFTER).await;
             request(&accounts, &inbox, count).await;

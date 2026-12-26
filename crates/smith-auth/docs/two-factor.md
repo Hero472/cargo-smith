@@ -1,7 +1,8 @@
 # Two-factor login
 
 A stolen password is not enough: users also type six digits from an app on their phone, such as Google
-Authenticator, Authy or 1Password. Each user decides whether to turn it on.
+Authenticator, Authy or 1Password. Each user decides whether to turn it on, unless their role
+[needs it](personalization.md#two-factor-login-for-admins).
 
 Try it with your own phone first: `cargo run -p smith-auth --example two_factor`, in the repository.
 

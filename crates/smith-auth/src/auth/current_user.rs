@@ -44,6 +44,13 @@ pub struct CurrentUser {
     /// With tokens, it is as of the last login or refresh.
     #[serde(skip)]
     pub email_unverified: bool,
+    /// Whether their role [requires](crate::Accounts::require_two_factor_for) two-factor
+    /// login, and they have not turned it on. Until then they have no permissions.
+    #[serde(skip)]
+    pub two_factor_needed: bool,
+    /// Whether they still have to send what [`UserData`](crate::UserData) requires.
+    #[serde(skip)]
+    pub profile_needed: bool,
     /// All custom claims of the token. For what your [`TokenData`](crate::TokenData)
     /// added, use [`read_data`](Self::read_data).
     #[serde(skip)]
@@ -56,18 +63,27 @@ impl CurrentUser {
     /// The claim behind [`email_unverified`](Self::email_unverified), if it is true.
     pub(crate) const UNVERIFIED: &str = "email_unverified";
 
-    /// Whether the user has a permission. Admins have all of them.
+    /// The claims behind the fields of the same name, if they are true.
+    pub(crate) const TWO_FACTOR_NEEDED: &str = "two_factor_needed";
+    pub(crate) const PROFILE_NEEDED: &str = "profile_needed";
+
+    /// Whether the user has a permission. Admins have all of them. Nobody has any while
+    /// [`two_factor_needed`](Self::two_factor_needed) is set.
     pub fn can(&self, permission: Permission) -> bool {
+        !self.two_factor_needed && self.has_permission(permission)
+    }
+
+    fn has_permission(&self, permission: Permission) -> bool {
         self.is_admin() || self.permissions.iter().any(|p| p == permission.as_str())
     }
 
     /// Stops the request with a 403 if the user lacks a permission.
     ///
     /// # Errors
-    /// [`AuthError::Forbidden`].
+    /// [`AuthError::Forbidden`], or [`AuthError::TwoFactorNeeded`] if that is all they lack.
     pub fn require(&self, permission: Permission) -> Result<(), AuthError> {
-        if self.can(permission) {
-            Ok(())
+        if self.has_permission(permission) {
+            self.require_two_factor()
         } else {
             Err(AuthError::missing(permission))
         }
@@ -83,6 +99,35 @@ impl CurrentUser {
     pub fn require_verified_email(&self) -> Result<(), AuthError> {
         if self.email_unverified {
             Err(AuthError::EmailNotVerified)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Stops the request with a 403 if the user has to turn on two-factor login first.
+    ///
+    /// Not needed with [`AuthRoutes::login_required`](crate::AuthRoutes::login_required), or
+    /// where you check a permission.
+    ///
+    /// # Errors
+    /// [`AuthError::TwoFactorNeeded`].
+    pub fn require_two_factor(&self) -> Result<(), AuthError> {
+        if self.two_factor_needed {
+            Err(AuthError::TwoFactorNeeded)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Stops the request with a 403 if the user has to send their profile first.
+    ///
+    /// Not needed with [`AuthRoutes::login_required`](crate::AuthRoutes::login_required).
+    ///
+    /// # Errors
+    /// [`AuthError::ProfileNeeded`].
+    pub fn require_profile(&self) -> Result<(), AuthError> {
+        if self.profile_needed {
+            Err(AuthError::ProfileNeeded)
         } else {
             Ok(())
         }
@@ -119,6 +164,8 @@ impl From<Claims> for CurrentUser {
             role: text(&claims.data["role"]),
             permissions: permissions.map_or_else(Vec::new, |p| p.iter().filter_map(text).collect()),
             email_unverified: claims.data[Self::UNVERIFIED] == true,
+            two_factor_needed: claims.data[Self::TWO_FACTOR_NEEDED] == true,
+            profile_needed: claims.data[Self::PROFILE_NEEDED] == true,
             id: claims.sub,
             session_id: claims.sid,
             data: claims.data,

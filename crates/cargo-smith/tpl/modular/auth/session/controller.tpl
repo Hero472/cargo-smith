@@ -25,6 +25,7 @@ pub async fn register(
         username: body.username,
         email: Some(body.email),
         password: body.password,
+        ..Default::default()
     };
     accounts.register(registration, ip(&req)).await?;
     Ok(ApiResponse::created("registered, check your email", ()))

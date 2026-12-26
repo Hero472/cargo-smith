@@ -2,8 +2,8 @@
 
 Users and login for [Actix Web](https://actix.rs), with any database.
 
-You get registration, login, logout, forgotten passwords, roles, teams, "Log in with Google" and two-factor
-login. It runs inside your app, so there is no extra server and no service to pay for.
+You get registration, login, logout, forgotten passwords, invitations, roles, teams, "Log in with Google" and
+two-factor login, with your own data and rules. It runs inside your app, so there is no extra server and no service to pay for.
 
 Login for a whole app, with routes to register, log in, reset passwords and so on:
 
@@ -40,6 +40,7 @@ async fn edit_post(user: CurrentUser) -> Result<String, AuthError> { // 401 with
 |---|---|
 | See a complete app | [Getting started](docs/getting-started.md) |
 | Have all routes ready-made, and call them from my page | [Ready-made routes](docs/routes.md) |
+| Ask users for my own data, invite people, set my own rules | [Making it yours](docs/personalization.md) |
 | Understand what happens inside | [How it works](docs/how-it-works.md) |
 | Verify emails, reset passwords, change settings | [Users, passwords and emails](docs/accounts.md) |
 | Choose between JWT and cookies, or put my own data in the token | [Tokens and sessions](docs/tokens-and-sessions.md) |
@@ -65,8 +66,10 @@ Every function is described on [docs.rs](https://docs.rs/smith-auth).
 | Passwords | `accounts.change_password(...)`, `request_password_reset(...)`, `reset_password(...)` |
 | Is it really them? | `accounts.check_password(&user, password)`, before something important |
 | May they do this? | `user.require(PERMISSION)?`, or `accounts.require_now(&user, PERMISSION)` for the latest |
-| Someone acts on another user | `accounts.acting_as(&user).block(...)`, `delete_user`, `change_role`, `create_user` |
+| Someone acts on another user | `accounts.acting_as(&user).block(...)`, `delete_user`, `change_role`, `create_user`, `invite` |
 | The app acts by itself | `accounts.as_system()`, the same without checks |
+| My own data about users | `accounts.with_user_data(...)` |
+| Know when something happens | `accounts.with_events(...)` |
 | Teams | `accounts.teams().member(&team_id, &user)`, then `member.require(PERMISSION)?` |
 
 ## Databases

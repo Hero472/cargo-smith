@@ -10,7 +10,9 @@ use super::routes::{AuthRoutes, Logins, Routes};
 use crate::{AuthError, CurrentUser, Registration};
 
 pub(super) fn routes(routes: &mut Routes<'_>) {
-    routes.open("/register", web::post().to(register));
+    if routes.auth.accounts.registration_open() {
+        routes.open("/register", web::post().to(register));
+    }
     routes.open("/login", web::post().to(login));
     routes.logged_in("/logout", web::post().to(logout));
     routes.logged_in("/logout-everywhere", web::post().to(logout_everywhere));

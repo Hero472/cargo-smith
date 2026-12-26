@@ -3,6 +3,7 @@
 use std::time::{Duration, SystemTime};
 
 use super::Accounts;
+use super::events::Event;
 use super::token_data::warn_if_large;
 use crate::stores::{Session, UserRecord};
 use crate::{AuthError, AuthService, TokenPair, generate_secret};
@@ -29,9 +30,10 @@ impl Accounts {
         };
         let data = self.load_token_data(user).await?;
         data.iter().for_each(warn_if_large);
-        let pair =
-            auth.session_pair(&self.current_user(user), data, &session, &self.inner.config)?;
+        let current = self.login_user(user).await?;
+        let pair = auth.session_pair(&current, data, &session, &self.inner.config)?;
         self.inner.sessions.create(session).await?;
+        self.tell(Event::LoggedIn(user.clone())).await;
         Ok(pair)
     }
 
@@ -63,6 +65,7 @@ impl Accounts {
 
         // Before using up the token, in case it fails.
         let data = self.load_token_data(&user).await?;
+        let current = self.login_user(&user).await?;
         let next = generate_secret();
         let expires_at = SystemTime::now() + self.inner.config.refresh_ttl;
         let sessions = &self.inner.sessions;
@@ -72,12 +75,7 @@ impl Accounts {
             return Err(REJECTED);
         };
         if rotated || is_retry(&session, &used) {
-            return auth.session_pair(
-                &self.current_user(&user),
-                data,
-                &session,
-                &self.inner.config,
-            );
+            return auth.session_pair(&current, data, &session, &self.inner.config);
         }
         tracing::warn!(user_id = %user.id, "refresh token used twice, ending that login");
         sessions.delete(&id).await?;

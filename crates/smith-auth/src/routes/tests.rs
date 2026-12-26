@@ -15,6 +15,8 @@ use crate::{
     Message, Permission, RequestLimits, RequirePermission, Role, SessionConfig, generate_secret,
 };
 
+mod personalization;
+
 const NEW: &str = "battery staple";
 
 /// With everything turned on.
@@ -208,7 +210,7 @@ async fn an_app_with_nothing_turned_on() {
             me,
             json!({
                 "id": me["id"], "username": "ana", "email": EMAIL, "email_verified": false,
-                "has_password": true, "role": "user", "permissions": [],
+                "has_password": true, "role": "user", "permissions": [], "next_step": null,
             })
         );
         for path in ["/auth/verify", "/auth/two-factor/start", "/auth/login/code"] {

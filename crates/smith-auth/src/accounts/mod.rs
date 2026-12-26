@@ -7,7 +7,9 @@ pub mod as_system;
 pub mod config;
 pub mod cookie;
 mod email;
+pub mod events;
 pub(crate) mod identity;
+mod invitations;
 pub mod limiter;
 pub mod mailer;
 mod messages;
@@ -15,8 +17,10 @@ mod password_reset;
 pub mod registration;
 mod roles;
 mod sessions;
+pub mod times;
 pub mod token_data;
 mod tokens;
+pub mod user_data;
 mod validation;
 
 pub use accounts::Accounts;
@@ -41,7 +45,7 @@ pub(crate) mod test_utils {
     /// The email of `registration("ana", ...)`.
     pub const EMAIL: &str = "ana@example.com";
 
-    /// Keeps the emails instead of sending them. All must be for Ana.
+    /// Keeps the emails instead of sending them. All must be for Ana, except invitations.
     #[derive(Clone, Default)]
     pub struct Inbox(Arc<Mutex<Vec<Email>>>);
 
@@ -58,10 +62,12 @@ pub(crate) mod test_utils {
         pub async fn wait_for(&self, count: usize) -> Email {
             for _ in 0..1000 {
                 if let Some(email) = lock(&self.0).get(count - 1) {
-                    assert_eq!(
-                        (&*email.to, email.username.as_deref()),
-                        (EMAIL, Some("ana"))
-                    );
+                    if !matches!(email.message, Message::Invited { .. }) {
+                        assert_eq!(
+                            (&*email.to, email.username.as_deref()),
+                            (EMAIL, Some("ana"))
+                        );
+                    }
                     return email.clone();
                 }
                 rt::time::sleep(Duration::from_millis(10)).await;
@@ -91,6 +97,7 @@ pub(crate) mod test_utils {
             username: Some(username.into()),
             email: Some(format!("{}@example.com", username.trim())),
             password: password.into(),
+            profile: None,
         }
     }
 

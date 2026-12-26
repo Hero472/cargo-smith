@@ -9,7 +9,9 @@
 //!   another [`Provider`]. The three need the feature `oauth`.
 //! * [`Accounts::with_two_factor`] asks users who want it for a code from their phone too.
 //! * [`Teams`] groups users, with a role in each team that only counts there.
-//! * [`TokenData`] adds your own data to tokens, such as the company of a user.
+//! * [`UserData`] asks users for your own data when they register, such as their company.
+//! * [`TokenData`] adds your own data to tokens.
+//! * [`Events`] tells you when someone registers, logs in or is deleted.
 //! * [`AuthRoutes`] adds all of this to an app as ready-made routes. Or write your own:
 //! * [`JwtMiddleware`] or [`SessionMiddleware`] authenticates requests and
 //!   provides the [`CurrentUser`]. With sessions, also use [`CrossOriginProtection`].
@@ -61,10 +63,13 @@ pub use accounts::acting_as::ActingAs;
 pub use accounts::as_system::AsSystem;
 pub use accounts::config::AccountsConfig;
 pub use accounts::cookie::SessionConfig;
+pub use accounts::events::{Event, Events};
 pub use accounts::limiter::{LoginLimits, RequestLimits, client_ip};
 pub use accounts::mailer::{Email, MailError, Mailer, Message};
 pub use accounts::registration::Registration;
+pub use accounts::times::Times;
 pub use accounts::token_data::TokenData;
+pub use accounts::user_data::UserData;
 
 // Auth & JWT
 pub use auth::auth::{AuthService, TokenPair, generate_secret};
@@ -122,6 +127,8 @@ mod guides {
     struct GettingStarted;
     #[doc = include_str!("../docs/routes.md")]
     struct Routes;
+    #[doc = include_str!("../docs/personalization.md")]
+    struct Personalization;
     #[doc = include_str!("../docs/how-it-works.md")]
     struct HowItWorks;
     #[doc = include_str!("../docs/accounts.md")]

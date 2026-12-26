@@ -1,13 +1,11 @@
 //! Logging in when a code may be needed too.
 
 use std::net::IpAddr;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use crate::stores::{PendingLogin, UserRecord};
 use crate::{Accounts, AuthError, AuthService, generate_secret};
 
-/// How long a user can take to type the code.
-const LOGIN_TTL: Duration = Duration::from_secs(5 * 60);
 const EXPIRED: AuthError = AuthError::Unauthorized("this login expired, log in again");
 
 /// Whether a user is logged in, or has to type a code first.
@@ -106,7 +104,7 @@ impl Accounts {
         let login = PendingLogin {
             token_hash: AuthService::hash(&token),
             user_id: user.id,
-            expires_at: SystemTime::now() + LOGIN_TTL,
+            expires_at: SystemTime::now() + self.times().login_code,
         };
         settings.store.create_login(login).await?;
         Ok(Login::CodeNeeded(token))

@@ -1,6 +1,6 @@
 //! Turning two-factor login on and off.
 
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use super::codes::{self, Code};
 use super::settings::wrong_code;
@@ -9,8 +9,6 @@ use crate::accounts::as_system::AsSystem;
 use crate::stores::{TwoFactor, UserRecord};
 use crate::{Accounts, AuthError, CurrentUser, Message};
 
-/// How long a user can take to scan the QR code and type the first code.
-const SETUP_TTL: Duration = Duration::from_secs(10 * 60);
 const ALREADY_ON: AuthError =
     AuthError::Invalid("two-factor login is on already, turn it off first");
 
@@ -79,7 +77,7 @@ impl Accounts {
         if started.enabled_at.is_some() {
             return Err(ALREADY_ON);
         }
-        if started.started_at + SETUP_TTL <= SystemTime::now() {
+        if started.started_at + self.times().two_factor_setup <= SystemTime::now() {
             return Err(NOT_STARTED);
         }
 
@@ -134,6 +132,12 @@ impl Accounts {
     pub async fn has_two_factor(&self, user_id: &str) -> Result<bool, AuthError> {
         let settings = self.two_factor_settings()?;
         Ok(settings.enabled(user_id).await?.is_some())
+    }
+
+    /// Whether the role of the user requires two-factor login, and they do not have it.
+    pub(crate) async fn two_factor_needed(&self, user: &UserRecord) -> Result<bool, AuthError> {
+        let required = self.two_factor_roles.contains(&user.role.as_str());
+        Ok(required && !self.has_two_factor(&user.id).await?)
     }
 
     async fn remove_two_factor(&self, user: &UserRecord) -> Result<bool, AuthError> {

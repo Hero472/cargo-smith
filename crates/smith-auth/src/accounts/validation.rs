@@ -1,8 +1,9 @@
 //! Rules for usernames, emails and passwords.
 
+use super::config::AccountsConfig;
 use crate::AuthError;
 
-const USERNAME_CHARS: std::ops::RangeInclusive<usize> = 3..=64;
+pub const MAX_USERNAME_CHARS: usize = 64;
 const MAX_EMAIL_CHARS: usize = 254;
 /// bcrypt ignores everything after this.
 const MAX_PASSWORD_BYTES: usize = 72;
@@ -12,16 +13,34 @@ pub fn normalize(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+/// Whether a user can have this name, in any app and with any settings.
+///
 /// ASCII only, so that two different names cannot look the same. Without `@`, so
 /// that nobody can take another person's email as their username.
-pub fn check_username(username: &str) -> Result<(), AuthError> {
-    let valid = username
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "._-+".contains(c));
-    if !valid || !USERNAME_CHARS.contains(&username.len()) {
+pub fn is_username(username: &str) -> bool {
+    let valid = |c: char| c.is_ascii_alphanumeric() || "._-+".contains(c);
+    (1..=MAX_USERNAME_CHARS).contains(&username.len()) && username.chars().all(valid)
+}
+
+/// Checks a new username, in lowercase, against the settings of the app.
+pub fn check_username(username: &str, config: &AccountsConfig) -> Result<(), AuthError> {
+    let (min, max) = (config.min_username_length, config.max_username_length);
+    if !(min..=max).contains(&username.chars().count()) {
+        return Err(AuthError::UsernameLength { min, max });
+    }
+    if !is_username(username) {
         return Err(AuthError::Invalid(
-            "username must be 3 to 64 letters, digits or . _ - +",
+            "username can only have letters, digits and . _ - +",
         ));
+    }
+    Ok(())
+}
+
+/// For names that users choose themselves.
+pub fn check_reserved(username: &str, config: &AccountsConfig) -> Result<(), AuthError> {
+    let mut reserved = config.reserved_usernames.iter();
+    if reserved.any(|name| normalize(name) == username) {
+        return Err(AuthError::Invalid("this username is reserved"));
     }
     Ok(())
 }

@@ -55,7 +55,7 @@ needs a login, and `verified` needs a [verified email](#verifying-the-email-firs
 
 | Route | In | Send | Answer |
 |---|---|---|---|
-| `POST /register` | - | `username`, `email`, `password` | 201, [a login](#what-a-login-answers) |
+| `POST /register` | - | `username`, `email`, `password`, and `profile` if you [ask for one](personalization.md#your-own-data-about-users) | 201, [a login](#what-a-login-answers) |
 | `POST /login` | - | `login` (username or email), `password` | [a login](#what-a-login-answers) |
 | `POST /logout`, `POST /logout-everywhere` | login | | 204 |
 | `GET /me` | login | | the user, for a settings page |
@@ -68,6 +68,9 @@ needs a login, and `verified` needs a [verified email](#verifying-the-email-firs
 | `POST /verify/resend` | login | | 204 |
 | `POST /password/forgot` | - | `email` | 204, also if there is no account |
 | `POST /password/reset` | - | `token` from the link, `new_password` | 204, then log in |
+| `POST /invitation` | - | `token` from the link, `password` | 204, then log in. See [invitations](personalization.md#invitations) |
+| **`with_user_data`** | | | |
+| `POST /profile` | verified | your own fields | the user. Once, for users who have none. With tokens, refresh them now |
 | **`with_two_factor`** | | | |
 | `POST /login/code` | - | `token` from the login, `code` | [a login](#what-a-login-answers) |
 | `POST /two-factor/start` | verified | `password` | `url` to draw as a QR code, `secret` to type in |
@@ -76,8 +79,8 @@ needs a login, and `verified` needs a [verified email](#verifying-the-email-firs
 | **`with_providers`** | | | [see below](#google-and-others) |
 
 Errors are `{"message": "...", "code": "..."}`. The message is for people. The code never changes, so use it in your
-page: `username_taken`, `email_taken`, `password_too_short`, `email_not_verified`, `too_many_attempts`, `blocked`,
-`unauthorized` and others, listed in `AuthError::code`.
+page: `username_taken`, `email_taken`, `password_too_short`, `invalid_profile`, `email_not_verified`,
+`too_many_attempts`, `blocked`, `unauthorized` and others, listed in `AuthError::code`.
 
 Send bodies as JSON, also when everything in them is optional.
 
@@ -87,7 +90,7 @@ Look at `status`:
 
 | `status` | What now |
 |---|---|
-| `logged_in` | Done. `user` is who. With tokens, there is also `access_token` and `refresh_token` |
+| `logged_in` | `user` is who. If its `next_step` is not `null`, they [still have to do something](personalization.md#what-users-still-have-to-do). With tokens, there is also `access_token` and `refresh_token` |
 | `code_needed` | Ask for the code of the phone, and send it with this `token` to `/login/code`, within 5 minutes |
 | `check_your_email` | Only from `/register` with `verified_email_required` |
 
@@ -135,7 +138,7 @@ Users without a password leave it out, and must have logged in within the last 1
 ## Writing your own
 
 Teams, administration and deleting an account are not included, because each app does them differently. Deleting also has to
-remove what your app stored:
+remove what your app stored, unless your [events](personalization.md#knowing-what-happens) do:
 
 ```rust
 use actix_web::{HttpResponse, web};

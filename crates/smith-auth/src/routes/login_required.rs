@@ -11,6 +11,8 @@ use crate::{AuthError, CrossOriginProtection, CurrentUser, JwtMiddleware, Sessio
 pub struct LoginRequired {
     login: LoginCheck,
     verified_only: bool,
+    /// Not without the two-factor login and the profile that they need.
+    complete_only: bool,
 }
 
 #[derive(Clone)]
@@ -33,14 +35,35 @@ impl LoginRequired {
         Self {
             login,
             verified_only: auth.accounts.verified_email_only(),
+            complete_only: true,
         }
     }
 
     /// Also lets users in who have not verified their email, for example to delete their
-    /// account.
+    /// account. And those of [`allow_incomplete`](Self::allow_incomplete), who come after.
     pub fn allow_unverified(mut self) -> Self {
         self.verified_only = false;
+        self.allow_incomplete()
+    }
+
+    /// Also lets users in who still have to turn on
+    /// [two-factor login](crate::Accounts::require_two_factor_for) or to send their
+    /// [profile](crate::UserData).
+    pub fn allow_incomplete(mut self) -> Self {
+        self.complete_only = false;
         self
+    }
+
+    /// Whether a user has done everything they must before they come in, in this order.
+    pub(super) fn check_user(&self, user: &CurrentUser) -> Result<(), AuthError> {
+        if self.verified_only {
+            user.require_verified_email()?;
+        }
+        if self.complete_only {
+            user.require_two_factor()?;
+            user.require_profile()?;
+        }
+        Ok(())
     }
 }
 
@@ -54,8 +77,7 @@ impl Gate for LoginRequired {
             LoginCheck::Tokens(tokens) => tokens.check(req).await?,
         }
         match req.extensions().get::<CurrentUser>() {
-            Some(user) if self.verified_only => user.require_verified_email(),
-            Some(_) => Ok(()),
+            Some(user) => self.check_user(user),
             None => Err(AuthError::Unauthorized("not logged in")),
         }
     }

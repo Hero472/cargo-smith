@@ -3,6 +3,7 @@
 use std::time::SystemTime;
 
 use super::Accounts;
+use super::events::Event;
 use crate::stores::{UserChange, UserRecord};
 use crate::{AuthError, Registration, Role};
 
@@ -30,7 +31,8 @@ impl Accounts {
 
 impl AsSystem<'_> {
     /// Creates a user with a chosen role. Either the username or the email can be left
-    /// out, and no message is sent.
+    /// out, and no message is sent. The profile can be left out too, and the user is asked
+    /// for it later if it is required.
     pub async fn create_user(
         self,
         registration: Registration,
@@ -38,8 +40,15 @@ impl AsSystem<'_> {
     ) -> Result<UserRecord, AuthError> {
         let accounts = self.0;
         accounts.find_role(role.as_str())?;
-        let registration = accounts.validate(registration)?;
-        accounts.store(registration, role).await
+        let mut registration = accounts.validate(registration)?;
+        let profile = registration.profile.take();
+        accounts.check_profile(profile.as_ref()).await?;
+        let user = accounts.store(registration, role).await?;
+        accounts
+            .save_profile_or_undo(&user, profile.as_ref())
+            .await?;
+        accounts.tell(Event::Registered(user.clone())).await;
+        Ok(user)
     }
 
     /// Blocks a user and ends all their logins. Returns `false` if there is no such user.
@@ -69,6 +78,9 @@ impl AsSystem<'_> {
             .change_unless_last_admin(&user, change, undo)
             .await?;
         accounts.logout_everywhere(user_id).await?;
+        if found {
+            accounts.tell_about(user_id, Event::Blocked).await;
+        }
         Ok(found)
     }
 
@@ -82,7 +94,8 @@ impl AsSystem<'_> {
     /// Deletes a user and ends all their logins. Returns `false` if there is no such user.
     ///
     /// They also leave their teams. If they were the only leader of one, an administrator
-    /// has to name another. Your own data about the user is not touched.
+    /// has to name another. Your own data about the user is only deleted by your
+    /// [`UserData`](crate::UserData) and your [`Events`](crate::Events).
     ///
     /// # Errors
     /// [`AuthError::Forbidden`] if this is the last super admin.
@@ -93,20 +106,10 @@ impl AsSystem<'_> {
         if user.is_some_and(|user| user.role == Role::SUPER_ADMIN.as_str()) {
             self.change_role(user_id, Role::USER).await?;
         }
-        let found = accounts.inner.users.delete(user_id).await?;
-        if let Some(teams) = &accounts.teams {
-            teams.store.remove_user(user_id).await?;
+        let found = accounts.remove_user(user_id).await?;
+        if found {
+            accounts.tell(Event::Deleted(user_id.to_string())).await;
         }
-        if let Some(providers) = &accounts.providers {
-            providers.store.disconnect_all(user_id).await?;
-        }
-        if let Some(two_factor) = &accounts.two_factor {
-            two_factor.store.delete(user_id).await?;
-        }
-        if let Some(email) = &accounts.email {
-            email.verifications.delete_for_user(user_id).await?;
-        }
-        accounts.logout_everywhere(user_id).await?;
         Ok(found)
     }
 

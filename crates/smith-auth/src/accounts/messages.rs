@@ -13,20 +13,18 @@ use crate::common::lock;
 use crate::stores::{Purpose, UserRecord, Verification, VerificationStore};
 use crate::{AuthError, AuthService, generate_secret};
 
-const HOUR: Duration = Duration::from_secs(60 * 60);
 /// The shortest time between two links to one address for the same purpose.
 pub(super) const RESEND_AFTER: Duration = Duration::from_secs(60);
-/// At most one "you already have an account" in this time.
-const NOTICE_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// How long a link works, and how many can be sent to one address in that time.
+/// How many links that still work can be sent to one address.
 ///
 /// Whoever reaches the limit still has a link that works, so strangers who request
 /// links cannot leave the user without one.
-pub(super) const fn limits(purpose: Purpose) -> (Duration, usize) {
+pub(super) const fn max_links(purpose: Purpose) -> usize {
     match purpose {
-        Purpose::VerifyEmail => (HOUR.saturating_mul(24), 5),
-        Purpose::ResetPassword => (HOUR, 3),
+        Purpose::VerifyEmail | Purpose::Invitation => 5,
+        Purpose::ResetPassword => 3,
     }
 }
 
@@ -35,7 +33,10 @@ pub(super) struct EmailSender {
     mailer: Box<dyn Mailer>,
     /// Links that are being created.
     preparing: Mutex<HashSet<(String, Purpose)>>,
+    /// At most one "you already have an account" a day.
     pub(super) notices: Limiter,
+    /// Guesses of the code for one address in a day, however short the links work.
+    pub(super) codes: Limiter,
 }
 
 impl EmailSender {
@@ -44,7 +45,8 @@ impl EmailSender {
             verifications: Box::new(verifications),
             mailer: Box::new(mailer),
             preparing: Mutex::default(),
-            notices: Limiter::new(NOTICE_WINDOW),
+            notices: Limiter::new(DAY),
+            codes: Limiter::new(DAY),
         }
     }
 
@@ -94,9 +96,14 @@ impl Accounts {
         let _preparing = Preparing::start(&sender.preparing, address, purpose)?;
 
         let now = SystemTime::now();
-        let (ttl, max) = limits(purpose);
+        let times = self.times();
+        let ttl = match purpose {
+            Purpose::VerifyEmail => times.verify_link,
+            Purpose::ResetPassword => times.reset_link,
+            Purpose::Invitation => times.invitation,
+        };
         let sent = sender.verifications.find_by_email(address, purpose);
-        check_sent(&sent.await?, max, now)?;
+        check_sent(&sent.await?, max_links(purpose), now)?;
 
         // Only hashes are stored.
         let token = generate_secret();
@@ -112,6 +119,28 @@ impl Accounts {
         };
         sender.verifications.create(verification).await?;
         Ok(token)
+    }
+
+    /// Finds a link that still works and its user, who must still have the same email.
+    pub(super) async fn find_link(
+        &self,
+        token: &str,
+        purpose: Purpose,
+        rejected: AuthError,
+    ) -> Result<(Verification, UserRecord), AuthError> {
+        let verifications = &self.email_sender()?.verifications;
+        let link = verifications
+            .find_by_token(&AuthService::hash(token))
+            .await?
+            .filter(|link| link.purpose == purpose && link.expires_at > SystemTime::now());
+        let Some(link) = link else {
+            return Err(rejected);
+        };
+        let user = self.find_user_by_id(&link.user_id).await?;
+        match user.filter(|user| user.email.as_ref() == Some(&link.email)) {
+            Some(user) => Ok((link, user)),
+            None => Err(rejected),
+        }
     }
 
     /// Makes all links sent to an address for a purpose stop working.

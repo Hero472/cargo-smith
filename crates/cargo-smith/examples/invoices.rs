@@ -159,6 +159,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             username: Some(username.into()),
             email: None,
             password: "correct horse".into(),
+            ..Default::default()
         };
         let user = accounts
             .as_system()

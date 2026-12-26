@@ -67,5 +67,5 @@ Without the token, `/notes` answers 401.
    website, use `AuthRoutes::cookies` instead of `tokens`.
 3. **`CurrentUser`** is who made the request. Take it as a parameter of your handler.
 
-Next, see [all the routes](routes.md), read [how it works](how-it-works.md), or pick a topic in the
+Next, see [all the routes](routes.md), [make it yours](personalization.md), read [how it works](how-it-works.md), or pick a topic in the
 [list of guides](../README.md#guides).

@@ -22,6 +22,12 @@ pub enum AuthError {
     Invalid(&'static str),
     #[error("password must have at least {min} characters")]
     PasswordTooShort { min: usize },
+    #[error("username must have {min} to {max} characters")]
+    UsernameLength { min: usize, max: usize },
+    /// What someone sent as their [`UserData`](crate::UserData) is not acceptable. Shown to
+    /// them, so use it in yours too.
+    #[error("{0}")]
+    InvalidProfile(String),
     #[error("{0}")]
     NotFound(&'static str),
     #[error("username is already taken")]
@@ -35,11 +41,25 @@ pub enum AuthError {
     /// another one.
     #[error("already in use, disconnect the other one first")]
     ProviderInUse,
+    /// Only invited people can have an account. See
+    /// [`registration_open`](crate::AccountsConfig::registration_open).
+    #[error("registration is closed, ask for an invitation")]
+    RegistrationClosed,
+    /// See [`allowed_email_domains`](crate::AccountsConfig::allowed_email_domains).
+    #[error("this email address cannot register here")]
+    EmailNotAllowed,
     #[error("this account is blocked")]
     Blocked,
     /// The user is logged in, but this needs a verified email.
     #[error("verify your email first")]
     EmailNotVerified,
+    /// The role of the user needs two-factor login, and they have not turned it on. See
+    /// [`require_two_factor_for`](crate::Accounts::require_two_factor_for).
+    #[error("turn on two-factor login first")]
+    TwoFactorNeeded,
+    /// The user still has to send what [`UserData`](crate::UserData) asks for.
+    #[error("complete your profile first")]
+    ProfileNeeded,
     #[error("too many attempts, try again later")]
     TooManyAttempts {
         /// Seconds to wait, also sent as the `Retry-After` header.
@@ -88,13 +108,19 @@ impl AuthError {
             Self::Forbidden(_) => "forbidden",
             Self::Invalid(_) => "invalid",
             Self::PasswordTooShort { .. } => "password_too_short",
+            Self::UsernameLength { .. } => "username_length",
+            Self::InvalidProfile(_) => "invalid_profile",
             Self::NotFound(_) => "not_found",
             Self::UsernameTaken => "username_taken",
             Self::EmailTaken => "email_taken",
             Self::AccountExists => "account_exists",
             Self::ProviderInUse => "provider_in_use",
+            Self::RegistrationClosed => "registration_closed",
+            Self::EmailNotAllowed => "email_not_allowed",
             Self::Blocked => "blocked",
             Self::EmailNotVerified => "email_not_verified",
+            Self::TwoFactorNeeded => "two_factor_needed",
+            Self::ProfileNeeded => "profile_needed",
             Self::TooManyAttempts { .. } => "too_many_attempts",
             Self::Provider(ProviderError::Rejected) => "provider_rejected",
             Self::Provider(ProviderError::Failed(_)) => "provider_failed",
@@ -107,8 +133,17 @@ impl ResponseError for AuthError {
     fn status_code(&self) -> StatusCode {
         match self {
             Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
-            Self::Forbidden(_) | Self::Blocked | Self::EmailNotVerified => StatusCode::FORBIDDEN,
-            Self::Invalid(_) | Self::PasswordTooShort { .. } => StatusCode::BAD_REQUEST,
+            Self::Forbidden(_)
+            | Self::RegistrationClosed
+            | Self::EmailNotAllowed
+            | Self::Blocked
+            | Self::EmailNotVerified
+            | Self::TwoFactorNeeded
+            | Self::ProfileNeeded => StatusCode::FORBIDDEN,
+            Self::Invalid(_)
+            | Self::PasswordTooShort { .. }
+            | Self::UsernameLength { .. }
+            | Self::InvalidProfile(_) => StatusCode::BAD_REQUEST,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::UsernameTaken | Self::EmailTaken | Self::AccountExists | Self::ProviderInUse => {
                 StatusCode::CONFLICT

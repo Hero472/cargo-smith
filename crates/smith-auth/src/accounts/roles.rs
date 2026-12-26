@@ -48,7 +48,9 @@ impl Accounts {
     ///
     /// # Errors
     /// [`AuthError::Unauthorized`] if the login or the user no longer exists,
-    /// [`AuthError::Blocked`], and [`AuthError::Forbidden`] without the permission.
+    /// [`AuthError::Blocked`], [`AuthError::Forbidden`] without the permission, and
+    /// [`AuthError::TwoFactorNeeded`] if their role
+    /// [requires it](Self::require_two_factor_for).
     pub async fn require_now(
         &self,
         user: &CurrentUser,
@@ -68,9 +70,14 @@ impl Accounts {
         Ok(role)
     }
 
-    /// The role in the database, if the login is still open and the user not blocked.
+    /// The role in the database, if the login is still open and the user not blocked. It
+    /// counts only once they have the two-factor login that it may need.
     pub(crate) async fn current_role(&self, user: &CurrentUser) -> Result<String, AuthError> {
-        Ok(self.current_login(user).await?.0.role)
+        let (user, _) = self.current_login(user).await?;
+        if self.two_factor_needed(&user).await? {
+            return Err(AuthError::TwoFactorNeeded);
+        }
+        Ok(user.role)
     }
 
     /// The user in the database and their login, if it is still open and they are not
@@ -109,7 +116,18 @@ impl Accounts {
         }
     }
 
-    /// The user as handlers see them, with the permissions of their role.
+    /// The user as handlers see them when they log in, with what they still have to do.
+    pub(crate) async fn login_user(&self, user: &UserRecord) -> Result<CurrentUser, AuthError> {
+        Ok(CurrentUser {
+            two_factor_needed: self.two_factor_needed(user).await?,
+            profile_needed: self.profile_needed(user).await?,
+            ..self.current_user(user)
+        })
+    }
+
+    /// The user as handlers see them, with the permissions of their role. It does not ask the
+    /// database, so [`two_factor_needed`](CurrentUser::two_factor_needed) and
+    /// [`profile_needed`](CurrentUser::profile_needed) are always `false`.
     pub fn current_user(&self, user: &UserRecord) -> CurrentUser {
         let role = self.roles.find(&user.role);
         if role.is_none() {
@@ -122,6 +140,8 @@ impl Accounts {
             permissions: role.map_or_else(Vec::new, |role| role.permission_names()),
             session_id: None,
             email_unverified: user.email_unverified(),
+            two_factor_needed: false,
+            profile_needed: false,
             data: serde_json::Value::Null,
         }
     }
@@ -137,7 +157,7 @@ impl Accounts {
         const LAST: &str = "the last super admin cannot be removed";
 
         let users = &self.inner.users;
-        if user.role != Role::SUPER_ADMIN.as_str() || user.is_blocked() {
+        if user.role != Role::SUPER_ADMIN.as_str() || !can_log_in(user) {
             return Ok(users.update(&user.id, change).await?);
         }
         if self.active_super_admins().await? <= 1 {
@@ -155,8 +175,13 @@ impl Accounts {
     async fn active_super_admins(&self) -> Result<usize, AuthError> {
         let admins = self.inner.users.find_by_role(Role::SUPER_ADMIN.as_str());
         let admins = admins.await?;
-        Ok(admins.iter().filter(|user| !user.is_blocked()).count())
+        Ok(admins.iter().filter(|user| can_log_in(user)).count())
     }
+}
+
+/// Someone who has not accepted their invitation may never do so.
+fn can_log_in(user: &UserRecord) -> bool {
+    !user.is_blocked() && !user.is_invited()
 }
 
 #[cfg(test)]

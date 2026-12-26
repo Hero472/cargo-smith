@@ -110,8 +110,13 @@ impl AuthRoutes {
     /// Middleware for your own routes, which lets only users in who are logged in here.
     /// They find out who it is with [`CurrentUser`](crate::CurrentUser).
     ///
-    /// Users who have not verified their email get a 403, unless
-    /// [`verified_email_only`](crate::AccountsConfig::verified_email_only) is off.
+    /// Users get a 403 while they still have to do something, in this order:
+    ///
+    /// 1. `email_not_verified`, unless
+    ///    [`verified_email_only`](crate::AccountsConfig::verified_email_only) is off.
+    /// 2. `two_factor_needed`, if their role
+    ///    [requires it](crate::Accounts::require_two_factor_for).
+    /// 3. `profile_needed`, if your [`UserData`](crate::UserData) requires something.
     pub fn login_required(&self) -> LoginRequired {
         LoginRequired::new(self)
     }
@@ -176,9 +181,11 @@ impl Routes<'_> {
         self.add(path, route, Access::Login(login));
     }
 
-    /// For users who are logged in, and have verified their email if they must.
+    /// For users who are logged in, and have verified their email if they must. They may
+    /// need these routes for what they still have to do.
     pub fn verified(&mut self, path: &str, route: Route) {
-        self.add(path, route, Access::Login(self.auth.login_required()));
+        let login = self.auth.login_required().allow_incomplete();
+        self.add(path, route, Access::Login(login));
     }
 
     fn add(&mut self, path: &str, route: Route, access: Access) {
