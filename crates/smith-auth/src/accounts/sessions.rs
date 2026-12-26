@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Value, json};
 
 use super::Accounts;
+use super::events::Event;
 use crate::stores::{Session, UserRecord};
 use crate::{AuthError, AuthService, CurrentUser, generate_secret};
 
@@ -28,6 +29,7 @@ impl Accounts {
             expires_at: SystemTime::now() + ttl,
         };
         self.inner.sessions.create(session).await?;
+        self.tell(Event::LoggedIn(user.clone())).await;
         Ok(token)
     }
 
@@ -63,7 +65,7 @@ impl Accounts {
         Ok(Some(CurrentUser {
             session_id: Some(session.id),
             data: data.map_or(Value::Null, |data| json!({ CurrentUser::APP_DATA: data })),
-            ..self.current_user(&user)
+            ..self.login_user(&user).await?
         }))
     }
 }

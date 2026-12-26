@@ -30,7 +30,8 @@ pub enum Message {
     /// or both, and say to ignore the email if they did not register.
     VerifyEmail {
         /// For a link to a page of yours that asks for the password and passes both
-        /// to [`verify_email`](crate::Accounts::verify_email). Works for 24 hours.
+        /// to [`verify_email`](crate::Accounts::verify_email). Works for 24
+        /// hours. All of these can be [changed](crate::Times).
         token: String,
         /// Six digits to type in, for
         /// [`verify_email_code`](crate::Accounts::verify_email_code). Works for 10
@@ -42,6 +43,12 @@ pub enum Message {
     ResetPassword {
         /// For a link to a page of yours that asks for a new password and passes both
         /// to [`reset_password`](crate::Accounts::reset_password). Works for an hour.
+        token: String,
+    },
+    /// Someone gave the user an account. Say who you are, since they did not ask for it.
+    Invited {
+        /// For a link to a page of yours that asks for a password and passes both to
+        /// [`accept_invitation`](crate::Accounts::accept_invitation). Works for 7 days.
         token: String,
     },
     /// The password was changed. Say what to do if it was someone else: reset it.

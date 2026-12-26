@@ -14,8 +14,9 @@ yourself.
 
 - Users can log in with their username or their email. Both ignore case. With `login_with_email_only`, only the
   email works.
-- Usernames have 3 to 64 ASCII letters, digits or `. _ - +`. Passwords have at least 8 characters, and at
+- Usernames have 3 to 64 ASCII letters, digits or `. _ - +`, or [as you decide](personalization.md#usernames). Passwords have at least 8 characters, and at
   most 72 bytes, the limit of bcrypt.
+- To ask for more, such as their company, see [your own data](personalization.md#your-own-data-about-users).
 - `register` always gives the role `user`. For another one, see [roles](roles.md).
 - **Pass the client's address** with `client_ip(&req, false)`. Failed logins are then limited per address.
   With `None`, anyone could lock a user out by failing on purpose.
@@ -61,6 +62,9 @@ impl Mailer for MyMailer {
             Message::ResetPassword { token } => {
                 format!("New password: https://example.com/reset?token={token}")
             }
+            Message::Invited { token } => {
+                format!("Join us: https://example.com/invitation?token={token}")
+            }
             Message::PasswordChanged => "Your password was changed. Not you? Reset it.".into(),
             Message::AlreadyRegistered => "You already have an account. Log in instead.".into(),
             // `Message` can get more variants, so there must be an answer for the rest.
@@ -103,8 +107,9 @@ async fn verify(accounts: &Accounts, token: &str, ip: Option<IpAddr>) -> Result<
 - **Why the password?** Someone could register with your email and wait for you to click the link. They
   would then share the account with you.
 - The link should open a page of yours that asks for the password, and posts it with the token.
-- The link works for 24 hours, and the code for 10 minutes and 5 attempts. An address gets at most one message
-  a minute, and 5 a day.
+- The link works for 24 hours, and the code for 10 minutes and 5 attempts. You can
+  [change that](personalization.md#how-long-links-and-codes-work). An address gets at most one message a minute, and 5
+  while the links still work.
 - For a user who is logged in, `verify_own_email(&user, code)` needs no password.
 - Users can log in before verifying, unless you set `verified_email_required`. Until then the email may belong to
   someone else, so they cannot turn on two-factor login or connect Google.
@@ -128,7 +133,7 @@ async fn reset(accounts: &Accounts, token: &str, new: &str) -> Result<(), AuthEr
 ```
 
 - Always answer `forgot` the same: "if this email has an account, a message is on its way".
-- The link works once, for an hour. An address gets at most one a minute, and 3 an hour.
+- The link works once, for an hour. An address gets at most one a minute, and 3 that still work.
 - A reset ends all logins, disconnects [Google and others](providers.md), and verifies the email. It does not
   turn off [two-factor login](two-factor.md), unless the email was never verified before.
 
@@ -153,7 +158,8 @@ async fn my_account(accounts: &Accounts, user: &CurrentUser) -> Result<(), AuthE
 - Refer to users by `user.id` in your own data. Usernames can change, and the old one is free for others.
 - `as_system()` checks nothing. Use it for the user's own account, as here, or for what the app does by itself.
   To block or delete **someone else**, see [acting on others](roles.md#acting-on-other-users).
-- Deleting a user does not touch your own data about them.
+- Deleting a user does not touch your own data about them, except for their
+  [profile](personalization.md#your-own-data-about-users). `Event::Deleted` tells you when to delete the rest.
 - Changing the email is not possible yet.
 
 ## Hiding who has an account
@@ -188,6 +194,11 @@ fn accounts() -> Accounts {
 | `username_required`, `email_required` | `true` | What `register` asks for. Every user needs at least one |
 | `verified_email_required` | `false` | No login before the email is verified |
 | `min_password_length` | 8 | |
+| `min_username_length`, `max_username_length` | 3 and 64 | See [usernames](personalization.md#usernames) |
+| `reserved_usernames` | none | Names that users cannot choose |
+| `registration_open` | `true` | See [who may register](personalization.md#who-may-register) |
+| `allowed_email_domains` | none, so all | Only these can register |
+| `times` | | [How long links and codes work](personalization.md#how-long-links-and-codes-work) |
 | `login_limits` | 10, 50 and 100 in 15 minutes | Failed logins for one account from one address, for all accounts from one address, and for one account from everywhere |
 | `request_limits` | 30 in 15 minutes | Registering, asking for emails and trying codes, from one address |
 | `access_ttl`, `refresh_ttl` | 15 minutes, 7 days | How long JWTs work |

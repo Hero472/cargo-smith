@@ -12,10 +12,8 @@ use sha2::{Digest, Sha256};
 use super::provider::{ProviderSettings, is_https};
 use super::{LoginRequest, Provider, ProviderKind, ProviderUser};
 use crate::stores::{Identity, LoginAttempt, NewUser, StoreError, UserRecord};
-use crate::{Accounts, AuthError, AuthService, Login, Role, generate_secret};
+use crate::{Accounts, AuthError, AuthService, Event, Login, Role, generate_secret};
 
-/// How long a user can take to log in at the provider.
-const ATTEMPT_TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_ID_BYTES: usize = 255;
 const REJECTED: AuthError =
     AuthError::Invalid("this login expired or was started in another browser, try again");
@@ -70,7 +68,7 @@ impl Accounts {
         let settings = self.provider_settings()?;
         let provider = settings.get(kind)?;
         self.limit_requests(ip)?;
-        start(settings, provider, None).await
+        start(settings, provider, None, self.times().provider_login).await
     }
 
     /// Finishes a login with a provider, when the user comes back. Then continue with
@@ -88,6 +86,8 @@ impl Accounts {
     /// * [`AuthError::Invalid`] if the user cancelled, took more than 10 minutes, or
     ///   started in another browser, and without a verified email if
     ///   [`email_required`](crate::AccountsConfig::email_required) is set.
+    /// * [`AuthError::RegistrationClosed`] and [`AuthError::EmailNotAllowed`] for new
+    ///   users, if the [`AccountsConfig`](crate::AccountsConfig) says so.
     /// * [`AuthError::Blocked`], and [`AuthError::Provider`] if the provider failed.
     pub async fn finish_provider_login(
         &self,
@@ -157,13 +157,14 @@ impl Accounts {
         };
         let connected = settings.store.connect(identity).await;
         if matches!(connected, Ok(true)) {
+            self.tell(Event::Registered(user.clone())).await;
             return Ok(ProviderLogin {
                 login: Login::Done(user),
                 outcome: ProviderOutcome::Registered,
             });
         }
         // Another request registered the same person, or the store failed.
-        self.as_system().delete_user(&user.id).await?;
+        self.remove_user(&user.id).await?;
         connected?;
         let identity = settings.store.find(provider, &found.id).await?;
         let user = match identity {
@@ -204,6 +205,7 @@ impl Accounts {
         {
             return Err(AuthError::AccountExists);
         }
+        self.check_may_register(email.as_deref())?;
         let user = NewUser {
             username: None,
             email_verified_at: email.as_ref().map(|_| SystemTime::now()),
@@ -222,6 +224,8 @@ pub(super) async fn start(
     settings: &ProviderSettings,
     provider: &dyn Provider,
     session_id: Option<String>,
+    // How long the user can take to log in there.
+    ttl: Duration,
 ) -> Result<ProviderStart, AuthError> {
     let state = generate_secret();
     // Also the PKCE verifier, so nothing else has to be stored.
@@ -231,14 +235,14 @@ pub(super) async fn start(
         browser_hash: AuthService::hash(&secret),
         provider: provider.kind().as_str().to_string(),
         session_id,
-        expires_at: SystemTime::now() + ATTEMPT_TTL,
+        expires_at: SystemTime::now() + ttl,
     };
     settings.store.create_attempt(attempt).await?;
     let url = provider.login_url(&LoginRequest {
         state: &state,
         code_challenge: &code_challenge(&secret),
     });
-    let seconds = i64::try_from(ATTEMPT_TTL.as_secs()).unwrap_or(i64::MAX);
+    let seconds = i64::try_from(ttl.as_secs()).unwrap_or(i64::MAX);
     let cookie = Cookie::build(cookie_name(provider), secret)
         .path("/")
         .http_only(true)
@@ -326,6 +330,7 @@ mod tests {
             username: Some("ana".into()),
             email: Some("ana@example.com".into()),
             password: "correct horse".into(),
+            profile: None,
         };
         accounts.register(registration, None).await.unwrap();
         for profile in ["1:ana@example.com", "1:ANA@example.com"] {
@@ -404,7 +409,7 @@ mod tests {
         let ana = Browser::start(&accounts, Google).await;
         let hash = AuthService::hash(&ana.state);
         let mut attempt = settings.store.take_attempt(&hash).await.unwrap().unwrap();
-        attempt.expires_at -= ATTEMPT_TTL;
+        attempt.expires_at -= accounts.times().provider_login;
         settings.store.create_attempt(attempt).await.unwrap();
         assert!(rejected(
             ana.finish(&accounts, Google, "1:ana@example.com").await

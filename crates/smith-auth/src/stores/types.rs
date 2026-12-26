@@ -50,6 +50,12 @@ impl UserRecord {
     pub fn email_unverified(&self) -> bool {
         self.email.is_some() && self.email_verified_at.is_none()
     }
+
+    /// Whether the user was [invited](crate::ActingAs::invite) and has not chosen a password
+    /// yet.
+    pub fn is_invited(&self) -> bool {
+        self.password_hash.is_none() && self.email_unverified()
+    }
 }
 
 /// A user to be stored. The store adds the ID and the dates.
@@ -98,6 +104,8 @@ pub enum Purpose {
     VerifyEmail,
     /// Sets a new password without knowing the old one.
     ResetPassword,
+    /// Sets the first password of someone who was invited.
+    Invitation,
 }
 
 impl Purpose {
@@ -106,12 +114,13 @@ impl Purpose {
         match self {
             Self::VerifyEmail => "verify_email",
             Self::ResetPassword => "reset_password",
+            Self::Invitation => "invitation",
         }
     }
 
     /// The opposite of [`as_str`](Self::as_str).
     pub fn parse(name: &str) -> Option<Self> {
-        [Self::VerifyEmail, Self::ResetPassword]
+        [Self::VerifyEmail, Self::ResetPassword, Self::Invitation]
             .into_iter()
             .find(|purpose| purpose.as_str() == name)
     }

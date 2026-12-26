@@ -13,7 +13,8 @@
       own routes and those with `login_required`.
 - [ ] **Your `Mailer` sends real emails** and never logs them. The links and codes in them are secret.
 - [ ] **Someone looked at every route**: does it need a login, a permission, or a team member?
-- [ ] The admins have long passwords, and [two-factor login](two-factor.md) if you offer it.
+- [ ] The admins have long passwords and two-factor login. You can
+      [require it](personalization.md#two-factor-login-for-admins).
 
 ## What it does not do
 

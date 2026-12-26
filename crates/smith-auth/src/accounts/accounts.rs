@@ -1,12 +1,17 @@
 use std::net::IpAddr;
 use std::sync::Arc;
 
+use serde_json::Value;
+
 use super::config::AccountsConfig;
+use super::events::{Event, Events};
 use super::limiter::{Limiter, LoginLimiter};
 use super::mailer::Mailer;
 use super::messages::EmailSender;
 use super::registration::Registration;
+use super::times::Times;
 use super::token_data::{LoadJson, TokenData};
+use super::user_data::{JsonProfiles, UserData};
 use super::validation;
 use crate::auth::password;
 use crate::providers::ProviderSettings;
@@ -31,10 +36,14 @@ pub struct Accounts {
     pub(super) inner: Arc<Inner>,
     pub(super) email: Option<Arc<EmailSender>>,
     pub(super) token_data: Option<Arc<dyn LoadJson>>,
+    pub(super) user_data: Option<Arc<dyn JsonProfiles>>,
+    pub(super) events: Option<Arc<dyn Events>>,
     pub(crate) roles: RoleSet,
     pub(crate) teams: Option<Arc<TeamSettings>>,
     pub(crate) providers: Option<Arc<ProviderSettings>>,
     pub(crate) two_factor: Option<Arc<TwoFactorSettings>>,
+    /// Roles that cannot do anything without two-factor login.
+    pub(crate) two_factor_roles: Vec<&'static str>,
 }
 
 pub(super) struct Inner {
@@ -51,11 +60,14 @@ impl Accounts {
         Self::with_config(users, sessions, AccountsConfig::default())
     }
 
+    /// # Panics
+    /// If a setting is not acceptable, such as one of the [`Times`] over its maximum.
     pub fn with_config(
         users: impl UserStore,
         sessions: impl SessionStore,
         config: AccountsConfig,
     ) -> Self {
+        config.check();
         Self {
             inner: Arc::new(Inner {
                 users: Box::new(users),
@@ -66,10 +78,13 @@ impl Accounts {
             }),
             email: None,
             token_data: None,
+            user_data: None,
+            events: None,
             roles: RoleSet::new(&[]),
             teams: None,
             providers: None,
             two_factor: None,
+            two_factor_roles: Vec::new(),
         }
     }
 
@@ -90,6 +105,18 @@ impl Accounts {
         self
     }
 
+    /// Asks users for your own data, such as their company. See [`UserData`].
+    pub fn with_user_data(mut self, source: impl UserData) -> Self {
+        self.user_data = Some(Arc::new(source));
+        self
+    }
+
+    /// Tells you when someone registers, logs in and more. See [`Events`].
+    pub fn with_events(mut self, events: impl Events) -> Self {
+        self.events = Some(Arc::new(events));
+        self
+    }
+
     /// Lets users form [`teams`](Self::teams), in which each has one of these roles or
     /// [`Role::LEADER`].
     ///
@@ -103,8 +130,29 @@ impl Accounts {
         self
     }
 
+    /// Whether everyone needs an email: also to see if it is of an allowed domain.
     pub(crate) fn email_required(&self) -> bool {
-        self.inner.config.email_required
+        let config = &self.inner.config;
+        config.email_required || !config.allowed_email_domains.is_empty()
+    }
+
+    pub(crate) fn times(&self) -> &Times {
+        &self.inner.config.times
+    }
+
+    pub(crate) fn registration_open(&self) -> bool {
+        self.inner.config.registration_open
+    }
+
+    /// Whether a new user may come in by themselves.
+    pub(crate) fn check_may_register(&self, email: Option<&str>) -> Result<(), AuthError> {
+        if !self.registration_open() {
+            return Err(AuthError::RegistrationClosed);
+        }
+        if email.is_some_and(|email| !self.inner.config.allows_email(email)) {
+            return Err(AuthError::EmailNotAllowed);
+        }
+        Ok(())
     }
 
     pub(crate) fn verified_email_required(&self) -> bool {
@@ -117,7 +165,9 @@ impl Accounts {
 
     /// Whether users can do nothing before they verify their email.
     pub(crate) fn verified_email_only(&self) -> bool {
-        self.inner.config.verified_email_only && self.email.is_some()
+        let config = &self.inner.config;
+        let only = config.verified_email_only || !config.allowed_email_domains.is_empty();
+        only && self.email.is_some()
     }
 
     pub(crate) fn login_limiter(&self) -> &LoginLimiter {
@@ -128,7 +178,8 @@ impl Accounts {
         self.inner.config.admins_enter_teams
     }
 
-    /// Registers a user with [`Role::USER`]. Call it from a request handler.
+    /// Registers a user with [`Role::USER`], and saves their profile if you have
+    /// [`UserData`]. Call it from a request handler.
     ///
     /// After [`with_email`](Self::with_email), it also sends the message to verify
     /// the email, without waiting for it.
@@ -136,7 +187,9 @@ impl Accounts {
     /// If [`verified_email_required`](AccountsConfig::verified_email_required) is
     /// set too, an email that is taken is not an error. The result is `None`, and the
     /// owner of the email is told instead. **Answer the same in both cases**, or
-    /// strangers can find out who has an account.
+    /// strangers can find out who has an account. For the same reason the profile is saved
+    /// in the background then. If that fails it is logged, and the user is asked again
+    /// after they log in.
     ///
     /// Pass the client's address, as in [`login`](Self::login), to limit
     /// registrations.
@@ -144,20 +197,39 @@ impl Accounts {
     /// # Errors
     /// [`AuthError::Invalid`] or [`AuthError::PasswordTooShort`] if something is not
     /// acceptable, [`AuthError::UsernameTaken`], [`AuthError::EmailTaken`] unless it
-    /// is hidden as described, and [`AuthError::TooManyAttempts`].
+    /// is hidden as described, and [`AuthError::TooManyAttempts`]. Also
+    /// [`AuthError::RegistrationClosed`] and [`AuthError::EmailNotAllowed`] if the
+    /// [`AccountsConfig`] says so, and what your [`UserData`] returns.
     pub async fn register(
         &self,
         registration: Registration,
         ip: Option<IpAddr>,
     ) -> Result<Option<UserRecord>, AuthError> {
+        if !self.registration_open() {
+            return Err(AuthError::RegistrationClosed);
+        }
         if self.inner.config.username_required && registration.username.is_none() {
             return Err(AuthError::Invalid("username is required"));
         }
-        if self.inner.config.email_required && registration.email.is_none() {
+        if self.email_required() && registration.email.is_none() {
             return Err(AuthError::Invalid("email is required"));
         }
-        let registration = self.validate(registration)?;
+        let mut registration = self.validate(registration)?;
+        self.check_may_register(registration.email.as_deref())?;
+        if let Some(username) = &registration.username {
+            validation::check_reserved(username, &self.inner.config)?;
+        }
+        let mut profile = registration.profile.take();
+        if let Some(profiles) = &self.user_data {
+            if profile.is_none() && profiles.required() {
+                // Its message names what is missing.
+                profile = Some(serde_json::json!({}));
+            }
+            profile.iter().try_for_each(|form| profiles.read(form))?;
+        }
         self.limit_requests(ip)?;
+        // Before looking at the email, so the answer never depends on it.
+        self.check_profile(profile.as_ref()).await?;
         // Checked first, so the answer for a taken username never depends on the email.
         if let Some(username) = &registration.username
             && self.inner.users.find_by_username(username).await?.is_some()
@@ -172,12 +244,52 @@ impl Accounts {
                 self.tell_owner_in_background(email);
                 Ok(None)
             }
-            (Ok(user), Some(_)) if self.email.is_some() => {
-                self.verify_in_background(user.clone());
+            (Ok(user), Some(_)) if hide_taken => {
+                self.finish_registration_in_background(user.clone(), profile);
                 Ok(Some(user))
             }
-            (result, _) => result.map(Some),
+            (Ok(user), email) => {
+                self.save_profile_or_undo(&user, profile.as_ref()).await?;
+                if email.is_some() && self.email.is_some() {
+                    self.verify_in_background(user.clone());
+                }
+                self.tell(Event::Registered(user.clone())).await;
+                Ok(Some(user))
+            }
+            (Err(err), _) => Err(err),
         }
+    }
+
+    /// Whether the app accepts a profile that has the right fields.
+    pub(super) async fn check_profile(&self, form: Option<&Value>) -> Result<(), AuthError> {
+        match (&self.user_data, form) {
+            (Some(profiles), Some(form)) => profiles.check(form).await,
+            _ => Ok(()),
+        }
+    }
+
+    pub(super) async fn save_profile(
+        &self,
+        user: &UserRecord,
+        form: Option<&Value>,
+    ) -> Result<(), AuthError> {
+        match (&self.user_data, form) {
+            (Some(profiles), Some(form)) => profiles.save(user, form).await,
+            _ => Ok(()),
+        }
+    }
+
+    /// Saves the profile of a new user, or removes them again.
+    pub(super) async fn save_profile_or_undo(
+        &self,
+        user: &UserRecord,
+        form: Option<&Value>,
+    ) -> Result<(), AuthError> {
+        let saved = self.save_profile(user, form).await;
+        if saved.is_err() {
+            self.remove_user(&user.id).await?;
+        }
+        saved
     }
 
     /// Counts a request that anyone can make, without being logged in.
@@ -194,7 +306,7 @@ impl Accounts {
             return Err(AuthError::Invalid("username or email is required"));
         }
         if let Some(username) = &username {
-            validation::check_username(username)?;
+            validation::check_username(username, &self.inner.config)?;
         }
         if let Some(email) = &email {
             validation::check_email(email)?;
@@ -205,6 +317,7 @@ impl Accounts {
             username,
             email,
             password: registration.password,
+            profile: registration.profile,
         })
     }
 
@@ -291,7 +404,7 @@ impl Accounts {
             return Err(AuthError::Invalid("log in with your email"));
         }
         // Such an account cannot exist, and must not fill the limiter's memory.
-        if validation::check_username(&name).is_err() && validation::check_email(&name).is_err() {
+        if !validation::is_username(&name) && validation::check_email(&name).is_err() {
             return Err(rejected());
         }
         // Counted by what was typed. A shared count for the username and the email
@@ -341,7 +454,9 @@ impl Accounts {
             .update(user_id, UserChange::Password(hash))
             .await?;
         self.logout_everywhere(user_id).await?;
-        self.password_changed(&user).await
+        self.password_changed(&user).await?;
+        self.tell_about(user_id, Event::PasswordChanged).await;
+        Ok(())
     }
 
     /// Asks a user who is logged in for their password again.
@@ -372,8 +487,8 @@ impl Accounts {
     /// tokens already issued keep the old one until they expire.
     ///
     /// # Errors
-    /// [`AuthError::UsernameTaken`], and [`AuthError::Invalid`] if it is not
-    /// acceptable, or is removed although it is
+    /// [`AuthError::UsernameTaken`], [`AuthError::UsernameLength`], and
+    /// [`AuthError::Invalid`] if it is not acceptable or reserved, or is removed although it is
     /// [required](AccountsConfig::username_required) or the user has no email.
     pub async fn change_username(
         &self,
@@ -382,7 +497,8 @@ impl Accounts {
     ) -> Result<bool, AuthError> {
         let username = username.map(validation::normalize);
         if let Some(username) = &username {
-            validation::check_username(username)?;
+            validation::check_username(username, &self.inner.config)?;
+            validation::check_reserved(username, &self.inner.config)?;
         } else {
             if self.inner.config.username_required {
                 return Err(AuthError::Invalid("username is required"));
@@ -412,6 +528,29 @@ impl Accounts {
             self.inner.sessions.delete(id).await?;
         }
         Ok(())
+    }
+
+    /// Deletes everything about a user. Returns `false` if there is no such user.
+    pub(crate) async fn remove_user(&self, user_id: &str) -> Result<bool, AuthError> {
+        // Before the user, in case the table of the app refers to them.
+        if let Some(profiles) = &self.user_data {
+            profiles.delete(user_id).await?;
+        }
+        let found = self.inner.users.delete(user_id).await?;
+        if let Some(teams) = &self.teams {
+            teams.store.remove_user(user_id).await?;
+        }
+        if let Some(providers) = &self.providers {
+            providers.store.disconnect_all(user_id).await?;
+        }
+        if let Some(two_factor) = &self.two_factor {
+            two_factor.store.delete(user_id).await?;
+        }
+        if let Some(email) = &self.email {
+            email.verifications.delete_for_user(user_id).await?;
+        }
+        self.logout_everywhere(user_id).await?;
+        Ok(found)
     }
 
     /// Ends every login of a user, with the same limits as [`logout`](Self::logout). Also

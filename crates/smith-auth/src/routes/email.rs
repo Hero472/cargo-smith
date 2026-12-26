@@ -19,6 +19,7 @@ pub(super) fn routes(routes: &mut Routes<'_>) {
     }
     routes.open("/password/forgot", web::post().to(forgot_password));
     routes.open("/password/reset", web::post().to(reset_password));
+    routes.open("/invitation", web::post().to(accept_invitation));
 }
 
 #[derive(Deserialize)]
@@ -120,6 +121,15 @@ async fn reset_password(auth: web::Data<AuthRoutes>, form: web::Json<ResetForm>)
     let accounts = &auth.accounts;
     accounts
         .reset_password(&form.token, &form.new_password)
+        .await?;
+    done()
+}
+
+/// The first password of someone who was invited. They have to log in after it.
+async fn accept_invitation(auth: web::Data<AuthRoutes>, form: web::Json<LinkForm>) -> Answer {
+    let accounts = &auth.accounts;
+    accounts
+        .accept_invitation(&form.token, &form.password)
         .await?;
     done()
 }

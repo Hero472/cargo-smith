@@ -157,6 +157,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         username: Some("ana".into()),
         email: Some("ana@example.com".into()),
         password: "correct horse".into(),
+        ..Default::default()
     };
     accounts.register(ana, None).await?;
     // Without HTTPS, only for this example on your computer.

@@ -104,16 +104,22 @@ impl<'a> ActingAs<'a> {
         registration: Registration,
         role: Role,
     ) -> Result<UserRecord, AuthError> {
+        self.check_may_create(role).await?;
+        self.accounts
+            .as_system()
+            .create_user(registration, role)
+            .await
+    }
+
+    /// Whether they can give someone new an account with a role.
+    pub(super) async fn check_may_create(self, role: Role) -> Result<(), AuthError> {
         let own = self.role_with(Permission::CREATE_USERS).await?;
         if role != Role::USER {
             self.accounts
                 .check_permission(&own, Permission::CHANGE_ROLES)?;
             self.check_may_give(&own, role)?;
         }
-        self.accounts
-            .as_system()
-            .create_user(registration, role)
-            .await
+        Ok(())
     }
 
     pub(crate) async fn role_with(self, permission: Permission) -> Result<String, AuthError> {

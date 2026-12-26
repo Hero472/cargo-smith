@@ -32,7 +32,8 @@ impl Accounts {
         let provider = settings.get(kind)?;
         let (user, session) = self.confirm_identity(user, password).await?;
         self.needs_verified_email(&user)?;
-        start(settings, provider, Some(session.id)).await
+        let ttl = self.times().provider_login;
+        start(settings, provider, Some(session.id), ttl).await
     }
 
     /// Removes a provider from an account. Returns `false` if it was not connected.

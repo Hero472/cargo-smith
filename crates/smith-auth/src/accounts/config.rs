@@ -1,6 +1,8 @@
 use std::time::Duration;
 
 use super::limiter::{LoginLimits, RequestLimits};
+use super::times::Times;
+use super::validation::MAX_USERNAME_CHARS;
 
 /// Settings of [`Accounts`](crate::Accounts).
 ///
@@ -14,6 +16,17 @@ use super::limiter::{LoginLimits, RequestLimits};
 /// ```
 #[derive(Debug, Clone)]
 pub struct AccountsConfig {
+    /// Whether anyone can [`register`](crate::Accounts::register). Turn it off if only
+    /// people you [invite](crate::ActingAs::invite) may have an account. A
+    /// [provider](crate::Accounts::with_providers) then only logs in users who exist.
+    pub registration_open: bool,
+    /// If there are any, only emails of these domains can register, such as
+    /// `company.com`. Subdomains count as others. Users you create or invite are exempt.
+    ///
+    /// **It needs [`with_email`](crate::Accounts::with_email)**, or anyone can make up an
+    /// address. Users then always have to verify theirs, as with
+    /// [`verified_email_only`](Self::verified_email_only).
+    pub allowed_email_domains: Vec<&'static str>,
     /// Whether [`register`](crate::Accounts::register) needs a username. Turn it off
     /// for users who log in with their email. Every user needs at least one of both.
     pub username_required: bool,
@@ -38,6 +51,13 @@ pub struct AccountsConfig {
     /// Whether [`login`](crate::Accounts::login) accepts only the email, and not the
     /// username. Users without an email cannot log in then.
     pub login_with_email_only: bool,
+    /// In characters. At least 1.
+    pub min_username_length: usize,
+    /// In characters. At most 64.
+    pub max_username_length: usize,
+    /// Usernames that users cannot choose, such as `admin` or `support`. Only exactly
+    /// these, in upper or lower case. You can still give them to users you create.
+    pub reserved_usernames: Vec<&'static str>,
     /// In characters.
     pub min_password_length: usize,
     /// Whether administrators of the app are leaders of every [team](crate::Teams).
@@ -49,27 +69,63 @@ pub struct AccountsConfig {
     pub access_ttl: Duration,
     /// How long a refresh token works. Each refresh starts it again.
     pub refresh_ttl: Duration,
+    /// How long links and codes work.
+    pub times: Times,
 }
 
 impl Default for AccountsConfig {
-    /// Username and email required, a login with either, but with [`AuthRoutes`] nothing
-    /// else until the email is verified. Passwords of 8 characters, 15 minutes of access
-    /// and 7 days to refresh.
+    /// Open to everyone. Username and email required, a login with either, but with
+    /// [`AuthRoutes`] nothing else until the email is verified. Usernames of 3 to 64
+    /// characters and passwords of 8, 15 minutes of access and 7 days to refresh.
     ///
     /// [`AuthRoutes`]: crate::AuthRoutes
     fn default() -> Self {
         Self {
+            registration_open: true,
+            allowed_email_domains: Vec::new(),
             username_required: true,
             email_required: true,
             verified_email_required: false,
             verified_email_only: true,
             login_with_email_only: false,
+            min_username_length: 3,
+            max_username_length: MAX_USERNAME_CHARS,
+            reserved_usernames: Vec::new(),
             min_password_length: 8,
             admins_enter_teams: false,
             login_limits: LoginLimits::default(),
             request_limits: RequestLimits::default(),
             access_ttl: Duration::from_secs(15 * 60),
             refresh_ttl: Duration::from_secs(7 * 24 * 60 * 60),
+            times: Times::default(),
         }
+    }
+}
+
+impl AccountsConfig {
+    /// Mistakes that would only show up later, or make the app insecure.
+    ///
+    /// # Panics
+    /// If there is one.
+    pub(super) fn check(&self) {
+        self.times.check();
+        let (min, max) = (self.min_username_length, self.max_username_length);
+        assert!(
+            1 <= min && min <= max && max <= MAX_USERNAME_CHARS,
+            "usernames must have at least 1 and at most {MAX_USERNAME_CHARS} characters"
+        );
+        for domain in &self.allowed_email_domains {
+            assert!(
+                domain.contains('.') && !domain.contains(['@', ' ', '*']),
+                "allowed_email_domains: `{domain}` must be a domain such as `company.com`"
+            );
+        }
+    }
+
+    /// Whether someone can register with an email, in lowercase.
+    pub(super) fn allows_email(&self, email: &str) -> bool {
+        let domain = email.rsplit_once('@').map_or("", |(_, domain)| domain);
+        let mut allowed = self.allowed_email_domains.iter();
+        allowed.len() == 0 || allowed.any(|other| other.eq_ignore_ascii_case(domain))
     }
 }

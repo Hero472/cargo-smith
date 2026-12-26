@@ -34,6 +34,10 @@ fn text(email: &Email) -> Result<String, MailError> {
              {app_url}/reset-password?token={token}\n\
              If you did not ask for this, ignore this email."
         )),
+        Message::Invited { token } => Ok(format!(
+            "Hi {name}, you are invited. Choose your password with this link:\n\
+             {app_url}/invitation?token={token}"
+        )),
         Message::PasswordChanged => Ok(format!(
             "Hi {name}, your password was changed.\n\
              If it was not you, choose a new one now at {app_url}"

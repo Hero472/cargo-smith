@@ -4,10 +4,11 @@
 //! may depend on whether an account exists.
 
 use std::net::IpAddr;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use aes_gcm::aead::{OsRng, rand_core::RngCore};
 
+use super::events::Event;
 use super::limiter::Key;
 use super::mailer::Message;
 use super::messages::in_background;
@@ -16,9 +17,10 @@ use crate::auth::password;
 use crate::stores::{Purpose, UserChange, UserRecord, Verification};
 use crate::{AuthError, AuthService, CurrentUser};
 
-const CODE_TTL: Duration = Duration::from_secs(10 * 60);
-/// Together with the limit of messages this allows 25 guesses a day out of a million codes.
+/// For one code.
 const MAX_CODE_ATTEMPTS: u32 = 5;
+/// For one address, out of a million codes.
+const MAX_CODES_A_DAY: u32 = 25;
 
 /// The same answer for every reason, so it does not help with guessing.
 const REJECTED: AuthError = AuthError::Invalid("invalid or expired code");
@@ -143,11 +145,18 @@ impl Accounts {
 
     /// Finds the message that a code was sent with, and counts the attempt.
     async fn check_code(&self, email: &str, code: &str) -> Result<Verification, AuthError> {
-        let verifications = &self.email_sender()?.verifications;
+        let sender = self.email_sender()?;
+        // The same for every address, whether or not it has an account.
+        let guesses = Key::Name(email.to_string());
+        sender.codes.attempt(&[(guesses, MAX_CODES_A_DAY)])?;
+        let verifications = &sender.verifications;
         // Without a pending code, every step still runs, so it takes the same time.
         let sent = verifications.find_by_email(email, Purpose::VerifyEmail);
         let last = sent.await?.into_iter().max_by_key(|v| v.sent_at);
-        let last = last.filter(|v| v.sent_at + CODE_TTL > SystemTime::now());
+        let last = last.filter(|v| {
+            let now = SystemTime::now();
+            v.sent_at + self.times().verify_code > now && v.expires_at > now
+        });
         // Counted before checking, so parallel guesses cannot exceed the limit.
         let token_hash = last.as_ref().map_or("none", |v| &v.token_hash);
         let allowed = verifications.count_attempt(token_hash, MAX_CODE_ATTEMPTS);
@@ -163,6 +172,24 @@ impl Accounts {
         in_background(async move {
             let code = Code::generate().await?;
             accounts.send_verification_to(&user, code).await
+        });
+    }
+
+    /// The rest of [`register`](Self::register), when nobody may notice how long it takes.
+    pub(super) fn finish_registration_in_background(
+        &self,
+        user: UserRecord,
+        profile: Option<serde_json::Value>,
+    ) {
+        let accounts = self.clone();
+        in_background(async move {
+            let code = Code::generate().await?;
+            if let Err(err) = accounts.save_profile(&user, profile.as_ref()).await {
+                tracing::error!(error = %err, user_id = %user.id, "could not save a profile");
+            }
+            let sent = accounts.send_verification_to(&user, code).await;
+            accounts.tell(Event::Registered(user)).await;
+            sent
         });
     }
 
@@ -187,7 +214,8 @@ impl Accounts {
         let Some(address) = &user.email else {
             return Err(AuthError::Invalid("this account has no email"));
         };
-        if user.email_verified_at.is_some() {
+        // Invited users have their own link, and no password to show with this one.
+        if user.email_verified_at.is_some() || user.is_invited() {
             return Ok(());
         }
 
@@ -265,10 +293,12 @@ fn random_digits() -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use actix_web::rt;
 
     use super::*;
-    use crate::accounts::messages::{RESEND_AFTER, limits};
+    use crate::accounts::messages::{RESEND_AFTER, max_links};
     use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration};
     use crate::{
         AccountsConfig, LoginLimits, MemorySessions, MemoryUsers, MemoryVerifications,
@@ -306,8 +336,9 @@ mod tests {
         }
     }
 
-    const LINK_TTL: Duration = limits(Purpose::VerifyEmail).0;
-    const MAX_SENT: usize = limits(Purpose::VerifyEmail).1;
+    const CODE_TTL: Duration = Duration::from_secs(10 * 60);
+    const LINK_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+    const MAX_SENT: usize = max_links(Purpose::VerifyEmail);
 
     fn a_minute_ago(v: &mut Verification) {
         v.sent_at -= RESEND_AFTER;

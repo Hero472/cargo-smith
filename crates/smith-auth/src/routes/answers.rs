@@ -36,7 +36,7 @@ impl AuthRoutes {
 
     /// Only for users who have shown who they are.
     pub(super) async fn log_in(&self, user: &UserRecord, status: StatusCode) -> Answer {
-        let mut body = json!({ "status": "logged_in", "user": self.profile(user).await? });
+        let mut body = json!({ "status": "logged_in", "user": self.describe(user).await? });
         let mut response = HttpResponse::build(status);
         match &self.logins {
             Logins::Cookies(config) => {
@@ -53,25 +53,32 @@ impl AuthRoutes {
     }
 
     /// What users see of themselves, enough for a settings page.
-    pub(super) async fn profile(&self, user: &UserRecord) -> Result<Value, AuthError> {
+    pub(super) async fn describe(&self, user: &UserRecord) -> Result<Value, AuthError> {
         let accounts = &self.accounts;
-        let mut profile = json!({
+        let current = accounts.login_user(user).await?;
+        let next_step = self.login_required().check_user(&current).err();
+        let mut answer = json!({
             "id": user.id,
             "username": user.username,
             "email": user.email,
             "email_verified": user.email_verified_at.is_some(),
             "has_password": user.password_hash.is_some(),
             "role": user.role,
-            "permissions": accounts.current_user(user).permissions,
+            "permissions": current.permissions,
+            // The error that your own routes would answer with.
+            "next_step": next_step.map(|err| err.code()),
         });
         if accounts.two_factor.is_some() {
-            profile["two_factor"] = accounts.has_two_factor(&user.id).await?.into();
+            answer["two_factor"] = accounts.has_two_factor(&user.id).await?.into();
         }
         if accounts.providers.is_some() {
             let connected = accounts.connected_providers(&user.id).await?;
             let names = connected.into_iter().map(|kind| kind.as_str());
-            profile["providers"] = names.collect();
+            answer["providers"] = names.collect();
         }
-        Ok(profile)
+        if accounts.has_profiles() {
+            answer["profile"] = accounts.load_profile(user).await?.into();
+        }
+        Ok(answer)
     }
 }

@@ -267,6 +267,7 @@ async fn stores_teams() {
             username: Some(name.into()),
             email: None,
             password: "long enough".into(),
+            ..Default::default()
         };
         let user = accounts.as_system().create_user(registration, role).await;
         accounts.current_user(&user.unwrap())

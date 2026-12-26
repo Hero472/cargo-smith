@@ -219,7 +219,8 @@ async fn verifications(store: &impl VerificationStore) {
     };
     let verify = verification(Purpose::VerifyEmail, Some("code"));
     let reset = verification(Purpose::ResetPassword, None);
-    for new in [&verify, &reset] {
+    let invitation = verification(Purpose::Invitation, None);
+    for new in [&verify, &reset, &invitation] {
         store.create(new.clone()).await.unwrap();
         let found = store.find_by_token(&new.token_hash).await.unwrap().unwrap();
         assert_eq!((found.purpose, &found.email), (new.purpose, &email));
@@ -480,6 +481,7 @@ mod sql {
             username: Some(name.clone()),
             email: Some(format!("{name}@example.com")),
             password: PASSWORD.into(),
+            profile: None,
         };
         app.register(registration, None).await.unwrap();
         let user = app.login(&name, PASSWORD, None).await.unwrap();

@@ -5,7 +5,7 @@ use super::codes::{self, Code};
 use crate::accounts::limiter::{Key, Limiter};
 use crate::auth::encryption::Encryptor;
 use crate::stores::{TwoFactor, TwoFactorStore};
-use crate::{Accounts, AuthError};
+use crate::{Accounts, AuthError, Role};
 
 const MIN_KEY_BYTES: usize = 32;
 /// Per user, so that logging in again gives no extra guesses.
@@ -60,6 +60,31 @@ impl Accounts {
             encryptor: Encryptor::new(key),
             attempts: Limiter::new(WINDOW),
         }));
+        Ok(self)
+    }
+
+    /// Users with one of these roles must use two-factor login. Until they turn it on they
+    /// can log in, but have no permissions, and
+    /// [`login_required`](crate::AuthRoutes::login_required) stops them.
+    ///
+    /// ```
+    /// use smith_auth::{Accounts, AuthError, MemoryTwoFactor, Role};
+    /// # fn example(accounts: Accounts, key: &str) -> Result<(), AuthError> {
+    /// let accounts = accounts
+    ///     .with_two_factor(MemoryTwoFactor::default(), "My App", key)?
+    ///     .require_two_factor_for(&[Role::SUPER_ADMIN, Role::ADMIN])?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// Someone with their password could turn it on before they do, so new admins should do
+    /// it right away. Not for the roles of [teams](crate::Teams).
+    ///
+    /// # Errors
+    /// [`AuthError::TwoFactorNotConfigured`] before [`with_two_factor`](Self::with_two_factor).
+    pub fn require_two_factor_for(mut self, roles: &[Role]) -> Result<Self, AuthError> {
+        self.two_factor_settings()?;
+        self.two_factor_roles = roles.iter().map(|role| role.as_str()).collect();
         Ok(self)
     }
 
