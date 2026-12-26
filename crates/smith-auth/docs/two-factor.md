@@ -17,6 +17,8 @@ fn set_up(accounts: Accounts, key: &str) -> Result<Accounts, AuthError> {
 }
 ```
 
+`MemoryTwoFactor` forgets everything when the app stops. In production, pass a [`SqlStore`](databases.md).
+
 ## Turning it on
 
 ```rust

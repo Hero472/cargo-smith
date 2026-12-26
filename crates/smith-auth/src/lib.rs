@@ -3,6 +3,8 @@
 //! * [`AuthService`] signs and verifies tokens, hashes passwords and encrypts data.
 //! * [`Accounts`] registers users, logs them in and out, and limits failed logins.
 //!   It works with any database through [`UserStore`] and [`SessionStore`].
+//!   `SqlStore` is ready for PostgreSQL, SQLite and Turso, with the feature `postgres`,
+//!   `sqlite` or `turso`.
 //! * [`Accounts::with_providers`] lets users log in with Google, GitHub, Discord or
 //!   another [`Provider`]. The three need the feature `oauth`.
 //! * [`Accounts::with_two_factor`] asks users who want it for a code from their phone too.
@@ -73,6 +75,12 @@ pub use stores::{NewTeam, Team, TeamChange, TeamMember, TeamStore};
 pub use stores::{NewUser, Purpose, Session, StoreError, UserChange, UserRecord, Verification};
 pub use stores::{SessionStore, UserStore, VerificationStore};
 
+// SQL databases, with the version of `sqlx` that `SqlStore` takes
+#[cfg(any(feature = "postgres", feature = "sqlite"))]
+pub use sqlx;
+#[cfg(any(feature = "postgres", feature = "sqlite", feature = "turso"))]
+pub use stores::SqlStore;
+
 // Middleware
 pub use common::middleware::cross_origin::CrossOriginProtection;
 pub use common::middleware::jwt::JwtMiddleware;
@@ -122,6 +130,7 @@ mod guides {
     struct Providers;
     #[doc = include_str!("../docs/two-factor.md")]
     struct TwoFactor;
+    #[cfg(all(feature = "postgres", feature = "sqlite", feature = "turso"))]
     #[doc = include_str!("../docs/databases.md")]
     struct Databases;
     #[doc = include_str!("../docs/production.md")]

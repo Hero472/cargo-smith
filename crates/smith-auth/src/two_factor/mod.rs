@@ -1,6 +1,6 @@
 //! A second step to log in: a code from an app on the user's phone.
 
-mod codes;
+pub(crate) mod codes;
 pub mod login;
 mod manage;
 mod settings;

@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Accounts`: registration with email, login, password change, logout, "log out everywhere", and
   blocking and deleting users, for any database through the `UserStore` and `SessionStore` traits. `MongoUsers` and `MongoSessions`
   implement them for MongoDB.
+- `SqlStore` in `smith-auth`: everything in PostgreSQL, SQLite or Turso, with the feature `postgres`,
+  `sqlite` or `turso`. It takes the connections that an app already has, and creates its own tables.
 - Usernames are optional with `username_required: false`, or `USERNAME_REQUIRED=false` in generated
   projects. `change_username` sets, changes or removes one.
 - Roles with permissions: `SUPER_ADMIN`, `ADMIN` and `USER`, plus your own, registered with
@@ -21,15 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks, for the app itself.
 - Log in with Google, GitHub, Discord or your own `Provider`, with `with_providers`. The three need the
   feature `oauth` of `smith-auth`. Users can connect and disconnect providers, and are told by email.
-  An account with the same email is never joined automatically. Only `MemoryIdentities` stores the
-  connections so far; for a database, implement `IdentityStore`.
+  An account with the same email is never joined automatically. `SqlStore` and `MemoryIdentities` store
+  the connections, but nothing does for MongoDB yet.
 - Two-factor login with codes from an app and recovery codes, with `with_two_factor`. `login` returns
   `Login::CodeNeeded` for users who turned it on, and `finish_login` takes the code. Logins with a
-  provider need it too. Admins can turn it off for users who lost their phone. Only `MemoryTwoFactor`
-  stores it so far; for a database, implement `TwoFactorStore`.
+  provider need it too. Admins can turn it off for users who lost their phone. `SqlStore` and
+  `MemoryTwoFactor` store it, but nothing does for MongoDB yet.
 - `Teams`: users have a role in each team that only counts there, with roles you define and a leader.
   Administrators manage teams but do not see their data, unless `admins_enter_teams` is set. Set them
-  up with `with_teams` and a `TeamStore`, such as `MongoTeams` or `MemoryTeams`.
+  up with `with_teams` and a `TeamStore`, such as `SqlStore`, `MongoTeams` or `MemoryTeams`.
 - `iss` and `aud` in tokens, with `AuthService::with_issuer` and `with_audience`, or `JWT_ISSUER` and
   `JWT_AUDIENCE`. A token for one app then does not work in another with the same secret.
 - `Accounts::require_now` checks a permission in the database instead of the token, for sensitive

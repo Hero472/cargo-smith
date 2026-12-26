@@ -106,6 +106,12 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
+# PostgreSQL and Turso
+docker run -d --rm -p 5432:5432 -e POSTGRES_PASSWORD=test postgres:17-alpine
+docker run -d --rm -p 8080:8080 ghcr.io/tursodatabase/libsql-server
+POSTGRES_URL=postgres://postgres:test@localhost TURSO_URL=http://localhost:8080 \
+  cargo test -p smith-auth --all-features --lib stores -- --include-ignored
+
 # Generates projects, builds them and calls their endpoints
 MONGODB_URL=mongodb://localhost:27017 cargo test -p cargo-smith --tests -- --ignored
 ```
@@ -117,8 +123,9 @@ When publishing, release `smith-auth` before `cargo-smith`, which depends on it.
 ## Roadmap
 
 - [ ] Changing the email
-- [ ] PostgreSQL and SQLite, also for logins with Google and two-factor login
-- [ ] Routes for them in generated projects. In `smith-auth`, both work already
+- [ ] PostgreSQL, SQLite and Turso in generated projects, which use MongoDB. In `smith-auth`, they work already
+- [ ] MongoDB for logins with Google and two-factor login
+- [ ] Routes for logins with Google and two-factor login in generated projects. In `smith-auth`, both work already
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
