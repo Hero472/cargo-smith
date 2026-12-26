@@ -1,13 +1,16 @@
 //! Repository tests against a real server. Run like `generated_app.rs`.
 
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use cargo_smith::smith_auth::{Identity, IdentityStore, LoginAttempt, PendingLogin};
 use cargo_smith::smith_auth::{NewUser, Session, SessionStore, StoreError, UserChange, UserStore};
 use cargo_smith::smith_auth::{Purpose, Verification, VerificationStore};
+use cargo_smith::smith_auth::{TwoFactor, TwoFactorStore};
 use cargo_smith::{Accounts, MongoTeams, Permission, Registration, Role};
 use cargo_smith::{
     Db, MongoSessions, MongoUsers, MongoVerifications, PaginationQuery, QueryFields, Repository,
 };
+use cargo_smith::{MongoIdentities, MongoTwoFactor};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -374,5 +377,159 @@ async fn owned_items_stay_with_their_owner() {
 
     assert_eq!(invoices.all_owners().find_all().await.unwrap().len(), 2);
     assert!(ours.delete(&id).await.unwrap());
+    db.client.database(&db.db_name).drop().await.unwrap();
+}
+
+/// How many of these answers are `true`.
+async fn successes(
+    answers: impl Iterator<Item = impl Future<Output = Result<bool, StoreError>>>,
+) -> usize {
+    let answers = futures::future::join_all(answers).await;
+    answers.into_iter().filter(|a| *a.as_ref().unwrap()).count()
+}
+
+/// In whole milliseconds, which is what MongoDB keeps.
+fn now() -> SystemTime {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    UNIX_EPOCH + Duration::from_millis(u64::try_from(since.as_millis()).unwrap())
+}
+
+#[actix_web::test]
+#[ignore = "needs MONGODB_URL"]
+async fn stores_identities() {
+    let url = std::env::var("MONGODB_URL").expect("set MONGODB_URL to run this test");
+    let db = Db::connect(&url, &format!("smith_identities_{}", std::process::id()))
+        .await
+        .unwrap();
+    MongoIdentities::new(&db).await.unwrap();
+    let store = MongoIdentities::new(&db).await.unwrap(); // restarting works
+    let identity = |provider: &str, subject: &str, user: &str| Identity {
+        provider: provider.into(),
+        subject: subject.into(),
+        user_id: user.into(),
+        connected_at: now(),
+    };
+    let first = identity("google", "1", "ana");
+    let connecting = (0..10).map(|_| store.connect(first.clone()));
+    assert_eq!(successes(connecting).await, 1);
+    let found = store.find("google", "1").await.unwrap();
+    assert_eq!(found, Some(first));
+    assert!(store.find("github", "1").await.unwrap().is_none());
+    // Neither the account of someone else, nor a second one of the same provider
+    assert!(!store.connect(identity("google", "1", "bob")).await.unwrap());
+    assert!(!store.connect(identity("google", "2", "ana")).await.unwrap());
+    assert!(store.connect(identity("google", "2", "bob")).await.unwrap());
+    assert!(store.connect(identity("github", "1", "ana")).await.unwrap());
+    assert_eq!(store.find_for_user("ana").await.unwrap().len(), 2);
+    assert!(store.disconnect("ana", "github").await.unwrap());
+    assert!(!store.disconnect("ana", "github").await.unwrap());
+    store.disconnect_all("ana").await.unwrap();
+    assert!(store.find_for_user("ana").await.unwrap().is_empty());
+    assert_eq!(store.find_for_user("bob").await.unwrap().len(), 1);
+
+    for (state, session_id) in [("login", None), ("connect", Some("session".to_string()))] {
+        let attempt = LoginAttempt {
+            state_hash: state.into(),
+            browser_hash: "browser".into(),
+            provider: "google".into(),
+            session_id: session_id.clone(),
+            expires_at: now() + Duration::from_secs(60),
+        };
+        store.create_attempt(attempt.clone()).await.unwrap();
+        // Only one of the simultaneous uses gets it.
+        let taken = futures::future::join_all((0..10).map(|_| store.take_attempt(state))).await;
+        let mut taken = taken.into_iter().filter_map(Result::unwrap);
+        let only = taken.next().unwrap();
+        assert!(taken.next().is_none());
+        assert_eq!(
+            (only.session_id, only.expires_at),
+            (session_id, attempt.expires_at)
+        );
+        assert_eq!(
+            (&*only.provider, &*only.browser_hash),
+            ("google", "browser")
+        );
+    }
+    db.client.database(&db.db_name).drop().await.unwrap();
+}
+
+#[actix_web::test]
+#[ignore = "needs MONGODB_URL"]
+async fn stores_two_factor() {
+    let url = std::env::var("MONGODB_URL").expect("set MONGODB_URL to run this test");
+    let db = Db::connect(&url, &format!("smith_two_factor_{}", std::process::id()))
+        .await
+        .unwrap();
+    MongoTwoFactor::new(&db).await.unwrap();
+    let store = MongoTwoFactor::new(&db).await.unwrap(); // restarting works
+    let new = |secret: &str| TwoFactor {
+        user_id: "ana".into(),
+        secret: secret.into(),
+        started_at: now(),
+        enabled_at: None,
+        last_step: None,
+        recovery_hashes: vec![],
+    };
+    let find = async || store.find("ana").await.unwrap().unwrap();
+    // Starting at the same moment is fine, as none is enabled.
+    let starting = (0..10).map(|_| store.start(new("old")));
+    assert_eq!(successes(starting).await, 10);
+    assert!(store.start(new("secret")).await.unwrap());
+    let started = find().await;
+    assert_eq!((&*started.secret, started.enabled_at), ("secret", None));
+
+    let hashes = ["one", "two", "three"].map(String::from);
+    let enabled = |secret: &str| TwoFactor {
+        enabled_at: Some(now()),
+        last_step: Some(5),
+        recovery_hashes: hashes.to_vec(),
+        ..new(secret)
+    };
+    assert!(!store.enable(enabled("old")).await.unwrap());
+    let enabling = (0..10).map(|_| store.enable(enabled("secret")));
+    assert_eq!(successes(enabling).await, 1);
+    // Cannot be replaced while it is on
+    assert!(!store.start(new("thief")).await.unwrap());
+    let found = find().await;
+    assert_eq!((&*found.secret, found.last_step), ("secret", Some(5)));
+    assert!(found.enabled_at.is_some());
+    assert_eq!(found.recovery_hashes, hashes);
+
+    assert!(!store.use_step("ana", 5).await.unwrap());
+    assert!(!store.use_step("ana", 4).await.unwrap());
+    let using = (0..10).map(|_| store.use_step("ana", 6));
+    assert_eq!(successes(using).await, 1);
+    assert!(!store.use_step("nobody", 6).await.unwrap());
+    let using = (0..10).map(|_| store.use_recovery_code("ana", "two"));
+    assert_eq!(successes(using).await, 1);
+    for odd in ["", "on", "ONE"] {
+        assert!(!store.use_recovery_code("ana", odd).await.unwrap(), "{odd}");
+    }
+    // Different ones at the same moment do not undo each other.
+    let left = find().await.recovery_hashes;
+    assert_eq!(left, ["one", "three"]);
+    let using = left.iter().map(|hash| store.use_recovery_code("ana", hash));
+    assert_eq!(successes(using).await, 2);
+    assert!(find().await.recovery_hashes.is_empty());
+    assert!(store.delete("ana").await.unwrap());
+    assert!(!store.delete("ana").await.unwrap());
+
+    let login = |token: &str| PendingLogin {
+        token_hash: token.into(),
+        user_id: "ana".into(),
+        expires_at: now() + Duration::from_secs(60),
+    };
+    let one = login("one");
+    store.create_login(one.clone()).await.unwrap();
+    store.create_login(login("two")).await.unwrap();
+    let found = store.find_login("one").await.unwrap().unwrap();
+    assert_eq!(
+        (found.user_id, found.expires_at),
+        (one.user_id, one.expires_at)
+    );
+    let taking = (0..10).map(|_| store.take_login("one"));
+    assert_eq!(successes(taking).await, 1);
+    store.delete_logins("ana").await.unwrap();
+    assert!(store.find_login("two").await.unwrap().is_none());
     db.client.database(&db.db_name).drop().await.unwrap();
 }

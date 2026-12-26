@@ -24,7 +24,7 @@ fn set_up(accounts: Accounts, google: &str, github: &str) -> Result<Accounts, Au
 }
 ```
 
-`MemoryIdentities` forgets everything when the app stops. In production, pass a [`SqlStore`](databases.md).
+`MemoryIdentities` forgets everything when the app stops. In production, pass a [store for your database](databases.md).
 
 ## Two routes, for all of them
 

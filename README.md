@@ -124,7 +124,6 @@ When publishing, release `smith-auth` before `cargo-smith`, which depends on it.
 
 - [ ] Changing the email
 - [ ] PostgreSQL, SQLite and Turso in generated projects, which use MongoDB. In `smith-auth`, they work already
-- [ ] MongoDB for logins with Google and two-factor login
 - [ ] Routes for logins with Google and two-factor login in generated projects. In `smith-auth`, both work already
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
