@@ -129,6 +129,13 @@ impl Accounts {
         Ok(self)
     }
 
+    /// The providers from [`with_providers`](Self::with_providers), for example to show a
+    /// button for each. Empty without them.
+    pub fn available_providers(&self) -> Vec<ProviderKind> {
+        let providers = self.providers.iter().flat_map(|s| &s.providers);
+        providers.map(|provider| provider.kind()).collect()
+    }
+
     /// Finds a provider by its name, for example from a route like `/auth/{provider}`.
     ///
     /// # Errors

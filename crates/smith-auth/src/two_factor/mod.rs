@@ -10,3 +10,6 @@ pub(crate) use settings::TwoFactorSettings;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) use tests::code_of_now;

@@ -14,7 +14,7 @@ use super::messages::in_background;
 use super::{Accounts, validation};
 use crate::auth::password;
 use crate::stores::{Purpose, UserChange, UserRecord, Verification};
-use crate::{AuthError, AuthService};
+use crate::{AuthError, AuthService, CurrentUser};
 
 const CODE_TTL: Duration = Duration::from_secs(10 * 60);
 /// Together with the limit of messages this allows 25 guesses a day out of a million codes.
@@ -22,6 +22,8 @@ const MAX_CODE_ATTEMPTS: u32 = 5;
 
 /// The same answer for every reason, so it does not help with guessing.
 const REJECTED: AuthError = AuthError::Invalid("invalid or expired code");
+const LINK_REJECTED: AuthError = AuthError::Invalid("this link was used already, or is too old");
+const ALREADY_VERIFIED: AuthError = AuthError::Invalid("your email is verified already");
 
 impl Accounts {
     /// Emails a link and a code to verify the user's email, for a user who is logged
@@ -90,7 +92,7 @@ impl Accounts {
             .find_by_token(&AuthService::hash(token))
             .await?
             .filter(|v| v.purpose == Purpose::VerifyEmail && v.expires_at > SystemTime::now())
-            .ok_or(REJECTED)?;
+            .ok_or(LINK_REJECTED)?;
         self.finish_verification(verification, password, ip).await
     }
 
@@ -108,13 +110,42 @@ impl Accounts {
         password: &str,
         ip: Option<IpAddr>,
     ) -> Result<(), AuthError> {
-        let verifications = &self.email_sender()?.verifications;
+        self.email_sender()?;
         let email = validation::normalize(email);
         validation::check_email(&email)?;
         self.limit_requests(ip)?;
 
+        let verification = self.check_code(&email, code).await?;
+        self.finish_verification(verification, password, ip).await
+    }
+
+    /// Verifies the email of a user who is logged in, with the last six-digit code. Unlike
+    /// [`verify_email_code`](Self::verify_email_code) it needs no password, because they
+    /// showed it to log in.
+    ///
+    /// With tokens, the user has to refresh them before the app notices.
+    ///
+    /// # Errors
+    /// [`AuthError::Invalid`] if the code is wrong for any reason, or the email is verified
+    /// already.
+    pub async fn verify_own_email(&self, user: &CurrentUser, code: &str) -> Result<(), AuthError> {
+        self.email_sender()?;
+        let (user, _) = self.open_login(user).await?;
+        let Some(email) = user.email.as_deref().filter(|_| user.email_unverified()) else {
+            return Err(ALREADY_VERIFIED);
+        };
+        let verification = self.check_code(email, code).await?;
+        if verification.user_id != user.id {
+            return Err(REJECTED);
+        }
+        self.apply_verification(verification).await
+    }
+
+    /// Finds the message that a code was sent with, and counts the attempt.
+    async fn check_code(&self, email: &str, code: &str) -> Result<Verification, AuthError> {
+        let verifications = &self.email_sender()?.verifications;
         // Without a pending code, every step still runs, so it takes the same time.
-        let sent = verifications.find_by_email(&email, Purpose::VerifyEmail);
+        let sent = verifications.find_by_email(email, Purpose::VerifyEmail);
         let last = sent.await?.into_iter().max_by_key(|v| v.sent_at);
         let last = last.filter(|v| v.sent_at + CODE_TTL > SystemTime::now());
         // Counted before checking, so parallel guesses cannot exceed the limit.
@@ -124,8 +155,7 @@ impl Accounts {
         let code_hash = last.as_ref().and_then(|v| v.code_hash.as_deref());
         let matches = password::verify_async(code.trim(), code_hash).await?;
 
-        let verification = last.filter(|_| matches).ok_or(REJECTED)?;
-        self.finish_verification(verification, password, ip).await
+        last.filter(|_| matches).ok_or(REJECTED)
     }
 
     pub(super) fn verify_in_background(&self, user: UserRecord) {
@@ -176,7 +206,6 @@ impl Accounts {
         password: &str,
         ip: Option<IpAddr>,
     ) -> Result<(), AuthError> {
-        let verifications = &self.email_sender()?.verifications;
         let user = self.inner.users.find_by_id(&verification.user_id).await?;
         let user = user.ok_or(REJECTED)?;
         // Counted per message, so failed logins by strangers have no effect here.
@@ -186,7 +215,11 @@ impl Accounts {
             return Err(AuthError::Forbidden("wrong password".into()));
         }
         limiter.succeeded(&verification.token_hash, ip);
+        self.apply_verification(verification).await
+    }
 
+    async fn apply_verification(&self, verification: Verification) -> Result<(), AuthError> {
+        let verifications = &self.email_sender()?.verifications;
         if !verifications.take(&verification.token_hash).await? {
             return Err(REJECTED);
         }

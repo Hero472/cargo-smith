@@ -111,6 +111,15 @@ impl Accounts {
         self.inner.config.verified_email_required
     }
 
+    pub(crate) fn sends_emails(&self) -> bool {
+        self.email.is_some()
+    }
+
+    /// Whether users can do nothing before they verify their email.
+    pub(crate) fn verified_email_only(&self) -> bool {
+        self.inner.config.verified_email_only && self.email.is_some()
+    }
+
     pub(crate) fn login_limiter(&self) -> &LoginLimiter {
         &self.inner.limiter
     }
@@ -256,7 +265,9 @@ impl Accounts {
     /// # Errors
     /// [`AuthError::Unauthorized`] if they are wrong or the email still has to be
     /// verified, without saying which, [`AuthError::TooManyAttempts`] after repeated
-    /// failures, and [`AuthError::Blocked`] if they are right but the user is blocked.
+    /// failures, [`AuthError::Blocked`] if they are right but the user is blocked, and
+    /// [`AuthError::Invalid`] for a username if
+    /// [`login_with_email_only`](AccountsConfig::login_with_email_only) is set.
     pub async fn login(
         &self,
         name: &str,
@@ -275,6 +286,10 @@ impl Accounts {
         };
 
         let name = validation::normalize(name);
+        // Usernames cannot contain an `@`.
+        if self.inner.config.login_with_email_only && !name.contains('@') {
+            return Err(AuthError::Invalid("log in with your email"));
+        }
         // Such an account cannot exist, and must not fill the limiter's memory.
         if validation::check_username(&name).is_err() && validation::check_email(&name).is_err() {
             return Err(rejected());
@@ -288,10 +303,7 @@ impl Accounts {
         let matches = password::verify_async(password, hash).await?;
         let user = user
             .filter(|_| matches)
-            .filter(|user| {
-                let verified = user.email.is_none() || user.email_verified_at.is_some();
-                verified || !verified_only
-            })
+            .filter(|user| !(verified_only && user.email_unverified()))
             .ok_or_else(rejected)?;
         self.inner.limiter.succeeded(&name, ip);
         // The user may type the other one next time.

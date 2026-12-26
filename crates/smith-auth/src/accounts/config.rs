@@ -26,6 +26,18 @@ pub struct AccountsConfig {
     /// Together with [`with_email`](crate::Accounts::with_email), this also keeps
     /// strangers from finding out whether an email has an account.
     pub verified_email_required: bool,
+    /// Whether users can log in, but not do anything else, until they verify their email.
+    /// It needs [`with_email`](crate::Accounts::with_email).
+    ///
+    /// [`AuthRoutes`](crate::AuthRoutes) applies it: to its own routes, and to yours with
+    /// [`login_required`](crate::AuthRoutes::login_required). **If you use
+    /// [`SessionMiddleware`](crate::SessionMiddleware) or
+    /// [`JwtMiddleware`](crate::JwtMiddleware) yourself**, call
+    /// [`CurrentUser::require_verified_email`](crate::CurrentUser::require_verified_email).
+    pub verified_email_only: bool,
+    /// Whether [`login`](crate::Accounts::login) accepts only the email, and not the
+    /// username. Users without an email cannot log in then.
+    pub login_with_email_only: bool,
     /// In characters.
     pub min_password_length: usize,
     /// Whether administrators of the app are leaders of every [team](crate::Teams).
@@ -40,13 +52,18 @@ pub struct AccountsConfig {
 }
 
 impl Default for AccountsConfig {
-    /// Username and email required, email not verified, passwords of 8 characters, 15 minutes of
-    /// access and 7 days to refresh.
+    /// Username and email required, a login with either, but with [`AuthRoutes`] nothing
+    /// else until the email is verified. Passwords of 8 characters, 15 minutes of access
+    /// and 7 days to refresh.
+    ///
+    /// [`AuthRoutes`]: crate::AuthRoutes
     fn default() -> Self {
         Self {
             username_required: true,
             email_required: true,
             verified_email_required: false,
+            verified_email_only: true,
+            login_with_email_only: false,
             min_password_length: 8,
             admins_enter_teams: false,
             login_limits: LoginLimits::default(),

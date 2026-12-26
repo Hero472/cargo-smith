@@ -7,7 +7,9 @@ use futures_util::future::join_all;
 use super::Login;
 use super::codes::{code_at, current_step};
 use crate::accounts::identity::RECENT;
-use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration, session, user_with_role};
+use crate::accounts::test_utils::{
+    EMAIL, Inbox, PASSWORD, registration, session, user_with_role, verify,
+};
 use crate::providers::ProviderKind::Google;
 use crate::providers::test_utils::{Browser, setup};
 use crate::{
@@ -39,8 +41,22 @@ async fn ana() -> (Accounts, Inbox, CurrentUser) {
     let accounts = two_factor(setup()).with_email(MemoryVerifications::default(), inbox.clone());
     let ana = registration("ana", PASSWORD);
     let ana = accounts.as_system().create_user(ana, Role::USER).await;
-    let ana = session(&accounts, &ana.unwrap()).await;
+    let ana = ana.unwrap();
+    verify(&accounts, &ana).await;
+    let ana = session(&accounts, &ana).await;
     (accounts, inbox, ana)
+}
+
+/// What the phone of a user shows, now or some steps later.
+async fn code_in(accounts: &Accounts, user_id: &str, later: u64) -> String {
+    let settings = accounts.two_factor_settings().unwrap();
+    let stored = settings.store.find(user_id).await.unwrap().unwrap();
+    let secret = settings.decrypt(&stored.secret).unwrap();
+    format!("{:06}", code_at(&secret, current_step() + later))
+}
+
+pub(crate) async fn code_of_now(accounts: &Accounts, user_id: &str) -> String {
+    code_in(accounts, user_id, 0).await
 }
 
 /// Ana's phone and recovery codes.
@@ -66,10 +82,7 @@ impl Phone {
 
     /// The code of now, or of some steps later. The code of now was used to turn it on.
     async fn code(&self, later: u64) -> String {
-        let settings = self.accounts.two_factor_settings().unwrap();
-        let stored = settings.store.find(&self.user_id).await.unwrap().unwrap();
-        let secret = settings.decrypt(&stored.secret).unwrap();
-        format!("{:06}", code_at(&secret, current_step() + later))
+        code_in(&self.accounts, &self.user_id, later).await
     }
 
     /// One that is certainly not right.
@@ -542,4 +555,39 @@ async fn weak_settings_are_rejected() {
     let none = Accounts::new(MemoryUsers::default(), MemorySessions::default());
     let result = none.finish_login("", "", None).await;
     assert!(matches!(result, Err(AuthError::TwoFactorNotConfigured)));
+}
+
+/// Someone registered with Ana's email, and would lock her out with their own phone.
+#[actix_web::test]
+async fn needs_a_verified_email() {
+    let inbox = Inbox::default();
+    let plain = two_factor(setup());
+    let accounts = plain
+        .clone()
+        .with_email(MemoryVerifications::default(), inbox.clone());
+    let user = registration("ana", PASSWORD);
+    let user = accounts.as_system().create_user(user, Role::USER).await;
+    let user = user.unwrap();
+    let stranger = session(&accounts, &user).await;
+    let unverified = |result: Result<(), AuthError>| {
+        assert!(matches!(result, Err(AuthError::EmailNotVerified)));
+    };
+    let start = accounts.start_two_factor(&stranger, Some(PASSWORD)).await;
+    unverified(start.map(drop));
+    let connect = accounts.start_connecting(Google, &stranger, Some(PASSWORD));
+    unverified(connect.await.map(drop));
+
+    // Turned on before the app sent emails, or before this was checked
+    Phone::set_up(&plain, &stranger, Some(PASSWORD)).await;
+    let confirm = accounts.confirm_two_factor(&stranger, "123456").await;
+    unverified(confirm.map(drop));
+
+    accounts.request_password_reset(EMAIL, None).await.unwrap();
+    let Message::ResetPassword { token } = inbox.wait_for(1).await.message else {
+        panic!("not a reset");
+    };
+    let new = "battery staple";
+    accounts.reset_password(&token, new).await.unwrap();
+    assert!(is_done(accounts.login("ana", new, None).await));
+    assert!(!accounts.has_two_factor(&user.id).await.unwrap());
 }

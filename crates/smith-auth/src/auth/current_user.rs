@@ -40,6 +40,10 @@ pub struct CurrentUser {
     /// [`Accounts::logout`](crate::Accounts::logout). `None` for stateless tokens.
     #[serde(skip)]
     pub session_id: Option<String>,
+    /// Whether they have an email that is not verified, so it may belong to someone else.
+    /// With tokens, it is as of the last login or refresh.
+    #[serde(skip)]
+    pub email_unverified: bool,
     /// All custom claims of the token. For what your [`TokenData`](crate::TokenData)
     /// added, use [`read_data`](Self::read_data).
     #[serde(skip)]
@@ -49,6 +53,8 @@ pub struct CurrentUser {
 impl CurrentUser {
     /// Where `data` holds the app's own data, apart from the username and role.
     pub(crate) const APP_DATA: &str = "app";
+    /// The claim behind [`email_unverified`](Self::email_unverified), if it is true.
+    pub(crate) const UNVERIFIED: &str = "email_unverified";
 
     /// Whether the user has a permission. Admins have all of them.
     pub fn can(&self, permission: Permission) -> bool {
@@ -64,6 +70,21 @@ impl CurrentUser {
             Ok(())
         } else {
             Err(AuthError::missing(permission))
+        }
+    }
+
+    /// Stops the request with a 403 if the user has not verified their email. Users without
+    /// an email may continue.
+    ///
+    /// Not needed with [`AuthRoutes::login_required`](crate::AuthRoutes::login_required).
+    ///
+    /// # Errors
+    /// [`AuthError::EmailNotVerified`].
+    pub fn require_verified_email(&self) -> Result<(), AuthError> {
+        if self.email_unverified {
+            Err(AuthError::EmailNotVerified)
+        } else {
+            Ok(())
         }
     }
 
@@ -97,6 +118,7 @@ impl From<Claims> for CurrentUser {
             username: text(&claims.data["username"]),
             role: text(&claims.data["role"]),
             permissions: permissions.map_or_else(Vec::new, |p| p.iter().filter_map(text).collect()),
+            email_unverified: claims.data[Self::UNVERIFIED] == true,
             id: claims.sub,
             session_id: claims.sid,
             data: claims.data,

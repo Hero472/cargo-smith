@@ -225,6 +225,9 @@ impl AuthService {
         if let Some(app_data) = app_data {
             access_data[CurrentUser::APP_DATA] = app_data;
         }
+        if user.email_unverified {
+            access_data[CurrentUser::UNVERIFIED] = Value::Bool(true);
+        }
         let duration =
             |ttl| Duration::from_std(ttl).map_err(|e| AuthError::Internal(e.to_string()));
         let ttl = Ttl {

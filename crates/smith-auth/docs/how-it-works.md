@@ -7,6 +7,7 @@
 | `Accounts` | What you call. It has the rules, and no database of its own |
 | `UserStore`, `SessionStore` and other stores | Where things are saved. `Memory...` for trying things out, or your database |
 | `AuthService` | Signs and checks tokens. Only needed with JWTs |
+| `AuthRoutes` | [Ready-made routes](routes.md) that call `Accounts`, and `login_required` for yours |
 | `JwtMiddleware` or `SessionMiddleware` | Checks each request, and finds out who made it |
 | `CurrentUser` | Who made this request, in your handlers |
 | `UserRecord` | A user as saved in the database, with email and password hash. It cannot be sent to clients by accident |
@@ -94,13 +95,13 @@ hash, which is why a longer `min_password_length` helps.
 ## Errors
 
 Every function returns an `AuthError`. Use `?` in a handler, and the client gets the right status with
-`{"message": "..."}`:
+`{"message": "...", "code": "..."}`:
 
 | Status | When |
 |---|---|
 | 400 | Something is not acceptable, such as a short password or an expired link |
 | 401 | Not logged in, wrong name or password, or the login ended |
-| 403 | Logged in, but not allowed. Also blocked users, and a wrong password or code when confirming something |
+| 403 | Logged in, but not allowed. Also blocked users, an email that is not verified, and a wrong password or code when confirming something |
 | 404 | No such team, user or provider |
 | 409 | The username, email or provider is taken |
 | 429 | Too many attempts. `Retry-After` says how many seconds to wait |

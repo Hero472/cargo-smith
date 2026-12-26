@@ -109,6 +109,7 @@ Logins with [Google and others](providers.md) need the code too: `done.login` is
 |---|---|
 | Lost phone | A recovery code works in place of the six digits, once each. Then turn it off, and on again with the new phone |
 | Forgot the password | Resetting it does **not** skip the code. Otherwise a stolen email would be enough |
+| Someone registered with your email | They cannot turn it on, because it needs a verified email. Your password reset removes it if it was on already |
 | Lost the phone and the recovery codes | An admin calls `accounts.acting_as(&admin).disable_two_factor(&id)`, after making sure who is asking. It logs the user out everywhere |
 | Wants it off | `accounts.disable_two_factor(&user, password, &code)`, with both |
 

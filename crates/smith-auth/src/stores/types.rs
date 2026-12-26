@@ -44,6 +44,12 @@ impl UserRecord {
                 .blocked_until
                 .is_none_or(|until| until > SystemTime::now())
     }
+
+    /// Whether the user has an email that they have not verified. Until then it may
+    /// belong to someone else.
+    pub fn email_unverified(&self) -> bool {
+        self.email.is_some() && self.email_verified_at.is_none()
+    }
 }
 
 /// A user to be stored. The store adds the ID and the dates.
