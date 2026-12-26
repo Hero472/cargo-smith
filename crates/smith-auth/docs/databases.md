@@ -5,7 +5,7 @@
 | PostgreSQL | `SqlStore::postgres(pool)` | Feature `postgres` |
 | SQLite | `SqlStore::sqlite(pool)` | Feature `sqlite` |
 | Turso, or a libSQL server | `SqlStore::turso(url, token)` | Feature `turso` |
-| MongoDB | `MongoUsers`, `MongoSessions`, `MongoVerifications`, `MongoTeams` | [`cargo-smith`](https://crates.io/crates/cargo-smith) |
+| MongoDB | `MongoUsers`, `MongoSessions`, `MongoVerifications`, `MongoTeams`, `MongoIdentities`, `MongoTwoFactor` | [`cargo-smith`](https://crates.io/crates/cargo-smith) |
 | None, for tests | `MemoryUsers`, `MemorySessions` and so on. **They forget everything when the app stops** | Always there |
 | Another one | [Write your own](#writing-your-own) | |
 

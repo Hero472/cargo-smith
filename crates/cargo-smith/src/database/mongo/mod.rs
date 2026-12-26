@@ -7,20 +7,24 @@ use super::DbError;
 
 pub mod db;
 mod documents;
+pub mod identities;
 pub mod owned;
 pub mod pagination;
 pub mod repository;
 pub mod sessions;
 pub mod teams;
+pub mod two_factor;
 pub mod users;
 pub mod verifications;
 
 pub use db::Db;
+pub use identities::MongoIdentities;
 pub use owned::{OwnedItems, OwnedRepository};
 pub use pagination::MongoPaginationExt;
 pub use repository::MongoRepository;
 pub use sessions::MongoSessions;
 pub use teams::MongoTeams;
+pub use two_factor::MongoTwoFactor;
 pub use users::MongoUsers;
 pub use verifications::MongoVerifications;
 

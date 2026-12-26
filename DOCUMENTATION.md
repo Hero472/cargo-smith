@@ -157,8 +157,9 @@ let accounts = Accounts::new(MongoUsers::new(&db).await?, MongoSessions::new(&db
     .with_teams(MongoTeams::new(&db).await?, &[EDITOR, DESIGNER]); // optional
 ```
 
-They create their own collections, which start with `auth_`. There are none yet for logins with Google and
-others, or for two-factor login.
+For [two-factor login](crates/smith-auth/docs/two-factor.md), pass a `MongoTwoFactor` to `with_two_factor`.
+For [logins with Google and others](crates/smith-auth/docs/providers.md), pass a `MongoIdentities` to
+`with_providers`. All of them create their own collections, which start with `auth_`.
 
 ### In a generated project
 

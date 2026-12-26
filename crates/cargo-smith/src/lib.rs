@@ -25,7 +25,7 @@ pub use smith_auth::{Email, MailError, Mailer, Message};
 pub use smith_auth::{ActingAs, AsSystem, Permission, RequirePermission, Role};
 
 // Teams
-pub use database::mongo::MongoTeams;
+pub use database::mongo::{MongoIdentities, MongoTeams, MongoTwoFactor};
 pub use smith_auth::{InTeam, Member, Team, Teams};
 
 // Database
