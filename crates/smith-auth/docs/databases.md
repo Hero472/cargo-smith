@@ -1,26 +1,94 @@
 # Your database
 
-`smith-auth` does not know your database. It asks for what it needs through traits called stores, and you only
-need the ones for the features you use:
+| Database | Use | Where |
+|---|---|---|
+| PostgreSQL | `SqlStore::postgres(pool)` | Feature `postgres` |
+| SQLite | `SqlStore::sqlite(pool)` | Feature `sqlite` |
+| Turso, or a libSQL server | `SqlStore::turso(url, token)` | Feature `turso` |
+| MongoDB | `MongoUsers`, `MongoSessions`, `MongoVerifications`, `MongoTeams` | [`cargo-smith`](https://crates.io/crates/cargo-smith) |
+| None, for tests | `MemoryUsers`, `MemorySessions` and so on. **They forget everything when the app stops** | Always there |
+| Another one | [Write your own](#writing-your-own) | |
 
-| Store | For | Memory | MongoDB, in [`cargo-smith`](https://crates.io/crates/cargo-smith) |
-|---|---|---|---|
-| `UserStore` | Always | `MemoryUsers` | `MongoUsers` |
-| `SessionStore` | Always | `MemorySessions` | `MongoSessions` |
-| `VerificationStore` | `with_email` | `MemoryVerifications` | `MongoVerifications` |
-| `TeamStore` | `with_teams` | `MemoryTeams` | `MongoTeams` |
-| `IdentityStore` | `with_providers` | `MemoryIdentities` | Not yet |
-| `TwoFactorStore` | `with_two_factor` | `MemoryTwoFactor` | Not yet |
+## PostgreSQL, SQLite and Turso
 
-**The memory ones forget everything when the app stops.** They are for tests and for trying things out. With
-`MemoryTwoFactor`, a restart even turns two-factor login off for everyone.
+```bash
+cargo add smith-auth --features sqlite
+```
 
-There is nothing for PostgreSQL or SQLite yet.
+One `SqlStore` keeps everything, so give a clone of it to each feature that you use:
+
+```rust
+use smith_auth::sqlx::SqlitePool;
+use smith_auth::{Accounts, Mailer, Role, SqlStore};
+
+const EDITOR: Role = Role::new("editor");
+
+async fn accounts(mailer: impl Mailer) -> Result<Accounts, Box<dyn std::error::Error>> {
+    let pool = SqlitePool::connect("sqlite://app.db?mode=rwc").await?;
+    let store = SqlStore::sqlite(pool).await?;
+
+    Ok(Accounts::new(store.clone(), store.clone())
+        .with_email(store.clone(), mailer)
+        .with_teams(store, &[EDITOR]))
+}
+```
+
+With the others, only the store changes:
+
+```rust
+use smith_auth::{SqlStore, StoreError, sqlx::PgPool};
+
+async fn postgres(pool: PgPool) -> Result<SqlStore, StoreError> {
+    SqlStore::postgres(pool).await
+}
+
+/// From `turso db show my-app --url` and `turso db tokens create my-app`.
+async fn turso(token: &str) -> Result<SqlStore, StoreError> {
+    SqlStore::turso("libsql://my-app-ana.turso.io", token).await
+}
+```
+
+The token of Turso opens the whole database. Keep it in the environment, not in the code.
+
+## In a project that you already have
+
+`smith-auth` does not need a project made with `cargo-smith`. Pass the `sqlx` pool that your app already has. If it
+is of another version, use the one in `smith_auth::sqlx`.
+
+`SqlStore` creates its own tables the first time, with names that start with `auth_`. It never touches yours. Point
+to its users from your tables with a text column:
+
+```sql
+CREATE TABLE posts (
+    id TEXT PRIMARY KEY,
+    author_id TEXT NOT NULL, -- the `id` of auth_users, which is `user.id` in a handler
+    title TEXT NOT NULL
+);
+```
+
+After deleting a user, delete their rows in your tables too.
+
+**You already have a table with users?** Then either:
+
+- Copy them once into `auth_users`. Their passwords keep working if they are bcrypt hashes. Store times as
+  milliseconds since 1970, and usernames and emails in lowercase.
+- Or keep your table, and [write a `UserStore`](#writing-your-own) for it. That is one trait with seven functions.
+  Everything else can still use `SqlStore`.
 
 ## Writing your own
 
-Each trait is a list of small functions, such as "find a user by email". Start from the memory version, which is
-short: [`src/stores/memory.rs`](../src/stores/memory.rs).
+What `smith-auth` needs from a database is in traits called stores. You only need the ones for what you use:
+
+| Store | For |
+|---|---|
+| `UserStore`, `SessionStore` | Always |
+| `VerificationStore` | `with_email` |
+| `TeamStore` | `with_teams` |
+| `IdentityStore` | `with_providers` |
+| `TwoFactorStore` | `with_two_factor` |
+
+Each is a list of small functions, such as "find a user by email". Start from the memory version, which is short:
+[`src/stores/memory.rs`](../src/stores/memory.rs). For SQL, see [`src/stores/sql`](../src/stores/sql).
 
 ```rust
 use smith_auth::{Session, SessionStore, StoreError, async_trait};
@@ -81,5 +149,5 @@ Three rules keep it secure:
 
 3. **Pass values as parameters** of the query, never as part of its text.
 
-Rows with an `expires_at` can be deleted once it has passed. Nothing does that for you, but MongoDB does it with
-the stores of `cargo-smith`.
+Rows with an `expires_at` can be deleted once it has passed. In your own store, that is up to you. The ones above do
+it by themselves.

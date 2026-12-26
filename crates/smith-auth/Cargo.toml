@@ -17,6 +17,10 @@ all-features = true
 [features]
 # Google, GitHub and Discord, and the HTTP client for them.
 oauth = ["dep:reqwest"]
+# `SqlStore`, for one of these databases.
+postgres = ["dep:sqlx", "sqlx/postgres", "sqlx/tls-rustls-ring-webpki"]
+sqlite = ["dep:sqlx", "sqlx/sqlite"]
+turso = ["dep:reqwest"]
 
 [dependencies]
 actix-web.workspace = true
@@ -34,6 +38,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha1 = "0.10.6"
 sha2 = "0.10.9"
+# 0.9 needs a newer Rust than this crate.
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio"], optional = true }
 thiserror.workspace = true
 tracing.workspace = true
 url = "2.5.8"

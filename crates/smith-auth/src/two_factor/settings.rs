@@ -63,7 +63,7 @@ impl Accounts {
         Ok(self)
     }
 
-    pub(super) fn two_factor_settings(&self) -> Result<&TwoFactorSettings, AuthError> {
+    pub(crate) fn two_factor_settings(&self) -> Result<&TwoFactorSettings, AuthError> {
         self.two_factor
             .as_deref()
             .ok_or(AuthError::TwoFactorNotConfigured)
@@ -81,7 +81,7 @@ impl TwoFactorSettings {
         self.encryptor.encrypt(&hex::encode(secret))
     }
 
-    pub(super) fn decrypt(&self, secret: &str) -> Result<Vec<u8>, AuthError> {
+    pub(crate) fn decrypt(&self, secret: &str) -> Result<Vec<u8>, AuthError> {
         let secret = self.encryptor.decrypt(secret)?;
         hex::decode(secret).map_err(|_| AuthError::Encryption("invalid two-factor secret"))
     }

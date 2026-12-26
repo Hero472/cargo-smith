@@ -74,7 +74,7 @@ async fn send_with_your_service(to: &str, text: &str) -> Result<(), String> {
 }
 ```
 
-Then turn it on with `.with_email(MemoryVerifications::default(), MyMailer)`.
+Then turn it on with `.with_email(MemoryVerifications::default(), MyMailer)`, or with your [database](databases.md).
 
 ### Verifying an email
 

@@ -53,14 +53,17 @@ Every function is described on [docs.rs](https://docs.rs/smith-auth).
 
 ## Databases
 
-Everything can run in memory, to try it out. For MongoDB, the stores are in
-[`cargo-smith`](https://crates.io/crates/cargo-smith), which can also generate a whole project with login. For
-another database, implement [two small traits](docs/databases.md), or more for more features.
+PostgreSQL, SQLite and Turso are ready: `cargo add smith-auth --features sqlite`. Pass the connections that your app
+already has, and `SqlStore` creates its own tables next to yours. Everything can also run in memory, to try it out.
+
+For MongoDB, the stores are in [`cargo-smith`](https://crates.io/crates/cargo-smith), which can also generate a whole
+project with login. For another database, implement [two small traits](docs/databases.md#writing-your-own).
 
 ## Good to know
 
 - Requires Rust 1.88.
-- The feature `oauth` adds Google, GitHub and Discord. Everything else is always there.
+- The feature `oauth` adds Google, GitHub and Discord, and `postgres`, `sqlite` or `turso` a database. Everything
+  else is always there.
 - This is a young crate without an outside audit. Its [limits](docs/production.md#what-it-does-not-do) are
   written down.
 
