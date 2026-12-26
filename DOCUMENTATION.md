@@ -12,7 +12,7 @@ Generated projects already depend on this library. To use it in another Actix We
 the CLI:
 
 ```toml
-cargo-smith = { version = "0.6", default-features = false }
+cargo-smith = { version = "0.5", default-features = false }
 ```
 
 If you only need authentication, depend on [`smith-auth`](crates/smith-auth) instead.
@@ -153,7 +153,7 @@ Clients control these parameters, so fields you did not list are ignored. The re
 `smith_auth`: you do not need to add `smith-auth` to your project. Its features work here too:
 
 ```toml
-cargo-smith = { version = "0.6", default-features = false, features = ["oauth"] }
+cargo-smith = { version = "0.5", default-features = false, features = ["oauth"] }
 ```
 
 | Feature | Adds |
