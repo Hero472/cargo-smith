@@ -149,7 +149,19 @@ Clients control these parameters, so fields you did not list are ignored. The re
 
 `cargo-smith` re-exports [`smith-auth`](crates/smith-auth), which has its own
 [guides](crates/smith-auth/README.md#guides). Start with
-[how it works](crates/smith-auth/docs/how-it-works.md). This library adds the MongoDB stores:
+[how it works](crates/smith-auth/docs/how-it-works.md). In their examples, write `cargo_smith` instead of
+`smith_auth`: you do not need to add `smith-auth` to your project. Its features work here too:
+
+```toml
+cargo-smith = { version = "0.6", default-features = false, features = ["oauth"] }
+```
+
+| Feature | Adds |
+|---|---|
+| `oauth` | Logins with Google, GitHub and Discord |
+| `postgres`, `sqlite`, `turso` | `SqlStore`, to keep users in that database instead of MongoDB |
+
+This library adds the MongoDB stores:
 
 ```rust
 let accounts = Accounts::new(MongoUsers::new(&db).await?, MongoSessions::new(&db).await?)

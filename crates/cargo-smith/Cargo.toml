@@ -21,6 +21,12 @@ required-features = ["cli"]
 default = ["cli"]
 # The code generator. Applications using only the library should disable it.
 cli = ["dep:anyhow", "dep:chrono", "dep:clap", "dep:dialoguer", "dep:toml"]
+# Logins with Google, GitHub and Discord.
+oauth = ["smith-auth/oauth"]
+# `SqlStore`, to keep users in one of these databases instead of MongoDB.
+postgres = ["smith-auth/postgres"]
+sqlite = ["smith-auth/sqlite"]
+turso = ["smith-auth/turso"]
 
 [dependencies]
 actix-web.workspace = true
