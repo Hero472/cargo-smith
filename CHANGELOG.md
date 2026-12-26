@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `login_with_email_only`, `Accounts::check_password`, `Accounts::verify_own_email` and
   `Accounts::available_providers`.
 - Errors of `smith-auth` have a fixed `code` next to the message, also from `AuthError::code`.
+- `cargo-smith` exports everything from `smith-auth`, and has its features `oauth`, `postgres`, `sqlite` and `turso`.
+  Apps that use `cargo-smith` do not need to depend on `smith-auth` themselves.
 - `SqlStore` in `smith-auth`: everything in PostgreSQL, SQLite or Turso, with the feature `postgres`,
   `sqlite` or `turso`. It takes the connections that an app already has, and creates its own tables.
 - Usernames are optional with `username_required: false`, or `USERNAME_REQUIRED=false` in generated
@@ -39,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own role. The last super admin cannot be removed. `Accounts::as_system` does the same without
   checks, for the app itself.
 - Log in with Google, GitHub, Discord or your own `Provider`, with `with_providers`. The three need the
-  feature `oauth` of `smith-auth`. Users can connect and disconnect providers, and are told by email.
+  feature `oauth`. Users can connect and disconnect providers, and are told by email.
   An account with the same email is never joined automatically. `SqlStore`, `MongoIdentities`
   and `MemoryIdentities` store the connections.
 - Two-factor login with codes from an app and recovery codes, with `with_two_factor`. `login` returns
