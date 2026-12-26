@@ -30,5 +30,5 @@ Know these before you rely on the crate:
   gets an email, but only an admin can turn it off.
 - Changing the email, listing users, invitations to teams, passkeys and codes by SMS do not exist yet.
 - Nobody has audited the crate from the outside.
-- Until 1.0, a new minor version such as 0.7 can change how functions are called. The
+- Until 1.0, a new minor version such as 0.2 can change how functions are called. The
   [changelog](../../../CHANGELOG.md) says how to update.

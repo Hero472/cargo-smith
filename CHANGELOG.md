@@ -99,6 +99,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Generated projects have a `src/server/` folder with `server.rs`, `cors.rs` and `config.rs`.
 - `smith-auth` is organized into `accounts`, `auth`, `stores` and `common`. Items are still exported
   from the crate root.
+- `smith-auth` has its own version, starting at 0.1.0. `cargo-smith` 0.6.0 uses `smith-auth` 0.1.0.
 - Custom middleware must store a `CurrentUser` in the request extensions instead of `Claims`.
 - Resetting a password also disconnects all providers.
 - `Claims` has new optional fields: `iss`, `aud`, `sid` and `jti`.

@@ -118,7 +118,8 @@ MONGODB_URL=mongodb://localhost:27017 cargo test -p cargo-smith --tests -- --ign
 
 `cargo-smith new my-api --local` creates a project that uses your working copy of the library.
 
-When publishing, release `smith-auth` before `cargo-smith`, which depends on it.
+Each crate has its own version, in its `Cargo.toml`. When publishing, release `smith-auth` before
+`cargo-smith`, which depends on it.
 
 ## Roadmap
 
