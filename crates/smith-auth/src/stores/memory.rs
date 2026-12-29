@@ -173,6 +173,16 @@ impl SessionStore for MemorySessions {
         Ok(true)
     }
 
+    async fn extend(&self, id: &str, expires_at: SystemTime) -> Result<bool, StoreError> {
+        let mut sessions = lock(&self.0);
+        let current = sessions.get_mut(id);
+        let Some(session) = current.filter(|s| s.expires_at > SystemTime::now()) else {
+            return Ok(false);
+        };
+        session.expires_at = expires_at;
+        Ok(true)
+    }
+
     async fn delete(&self, id: &str) -> Result<(), StoreError> {
         lock(&self.0).remove(id);
         Ok(())

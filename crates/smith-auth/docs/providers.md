@@ -78,6 +78,8 @@ Try it with [`examples/social_login.rs`](../examples/social_login.rs), a complet
   username and save it with `change_username`.
 - **An account with the same email is never joined automatically.** The answer is 409: log in, and connect
   Google. Otherwise, whoever registered with your email first could share your account.
+  The only exception is an account that nobody can log in to, because its registration with a provider stopped
+  halfway. The next login with the same verified email finishes it, after 5 minutes.
 - Users are recognized by their ID at Google, so they can change their email there.
 - Each login works once, for 10 minutes, and only in the browser that started it.
 - Users who want a password too can create one with a [password reset](accounts.md#forgotten-passwords).

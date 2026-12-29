@@ -45,7 +45,7 @@ The client gets something that points to that row. There are two kinds:
 | | JWT | Cookie session |
 |---|---|---|
 | Call after `login` | `issue_tokens` | `start_session` |
-| The client keeps | An access token (15 minutes) and a refresh token (7 days) | A cookie |
+| The client keeps | An access token (15 minutes) and a refresh token (30 days, renewed with use) | A cookie (30 days, renewed with use) |
 | Suits | Mobile apps, APIs | Websites |
 | Each request | Checks a signature, without the database | Reads the login and the user |
 | A logout, block or new role counts | When the access token expires, after 15 minutes at most | At once |

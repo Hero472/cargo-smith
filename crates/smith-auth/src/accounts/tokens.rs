@@ -3,7 +3,6 @@
 use std::time::{Duration, SystemTime};
 
 use super::Accounts;
-use super::events::Event;
 use super::token_data::warn_if_large;
 use crate::stores::{Session, UserRecord};
 use crate::{AuthError, AuthService, TokenPair, generate_secret};
@@ -33,7 +32,7 @@ impl Accounts {
         let current = self.login_user(user).await?;
         let pair = auth.session_pair(&current, data, &session, &self.inner.config)?;
         self.inner.sessions.create(session).await?;
-        self.tell(Event::LoggedIn(user.clone())).await;
+        self.logged_in(user).await;
         Ok(pair)
     }
 

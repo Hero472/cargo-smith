@@ -1,60 +1,60 @@
-use cargo_smith::{Config, Email, MailError, Mailer, Message, async_trait};
+//! Chooses what sends the emails. What they say is in `emails.rs`.
 
-/// Prints emails instead of sending them.
-///
-/// TODO: replace this before going to production. Send `text(&email)` with SMTP or
-/// an email service, and never log it: the links and codes in it are secret.
-pub struct ConsoleMailer;
+use cargo_smith::{
+    AppError, AppMailer, Config, MicrosoftSender, MicrosoftSettings, PrintEmails, SendEmail,
+    SmtpSender, SmtpSettings,
+};
 
-#[async_trait]
-impl Mailer for ConsoleMailer {
-    async fn send(&self, email: Email) -> Result<(), MailError> {
-        println!("--- Email to {} ---\n{}\n---", email.to, text(&email)?);
-        Ok(())
-    }
+use super::emails::{AppEmails, theme};
+
+/// The server creates one when it starts, and shares it with all routes.
+pub fn mailer() -> Result<AppMailer, AppError> {
+    let app_url = Config::get_or("APP_URL", "http://localhost:3000");
+    Ok(AppMailer::new(theme(), &app_url, sender(&app_url)?)?.with_emails(AppEmails)?)
 }
 
-fn text(email: &Email) -> Result<String, MailError> {
-    let app_url = Config::get_or("APP_URL", "http://localhost:3000");
-    let name = email.username.as_deref().unwrap_or("there");
-    match &email.message {
-        Message::VerifyEmail { token, code } => Ok(format!(
-            "Hi {name}, confirm your email with this link:\n\
-             {app_url}/verify-email?token={token}\n\
-             or this code: {code}\n\
-             If you did not register, ignore this email."
-        )),
-        Message::AlreadyRegistered => Ok(format!(
-            "Hi {name}, someone tried to register with your email, but you already have\n\
-             an account. If it was you, log in at {app_url}\n\
-             or choose a new password there. If not, ignore this email."
-        )),
-        Message::ResetPassword { token } => Ok(format!(
-            "Hi {name}, choose a new password with this link:\n\
-             {app_url}/reset-password?token={token}\n\
-             If you did not ask for this, ignore this email."
-        )),
-        Message::Invited { token } => Ok(format!(
-            "Hi {name}, you are invited. Choose your password with this link:\n\
-             {app_url}/invitation?token={token}"
-        )),
-        Message::PasswordChanged => Ok(format!(
-            "Hi {name}, your password was changed.\n\
-             If it was not you, choose a new one now at {app_url}"
-        )),
-        Message::ProviderConnected { provider } => Ok(format!(
-            "Hi {name}, you can now also log in with {}.\n\
-             If it was not you, choose a new password now at {app_url}",
-            provider.as_str()
-        )),
-        Message::TwoFactorEnabled => Ok(format!(
-            "Hi {name}, your logins now also need a code from your phone.\n\
-             If it was not you, contact us."
-        )),
-        Message::TwoFactorDisabled => Ok(format!(
-            "Hi {name}, your logins do not need a code from your phone any more.\n\
-             If it was not you, change your password now at {app_url} and turn it on again."
-        )),
-        _ => Err(MailError("no text for this message".to_string())),
+/// What sends the emails, chosen by the settings in `.env`.
+fn sender(app_url: &str) -> Result<Box<dyn SendEmail>, AppError> {
+    let get = |key: &str| Config::get_or(key, "");
+    let any = |keys: [&str; 3]| keys.iter().any(|key| !get(key).is_empty());
+    let smtp = any(["SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD"]);
+    let microsoft = any([
+        "MICROSOFT_TENANT_ID",
+        "MICROSOFT_CLIENT_ID",
+        "MICROSOFT_CLIENT_SECRET",
+    ]);
+    let problem = |text: &str| AppError::Internal(text.to_string());
+
+    let local = ["://localhost", "://127.0.0.1"];
+    if (smtp || microsoft) && local.iter().any(|host| app_url.contains(host)) {
+        eprintln!(
+            "Warning: links in emails go to {app_url}, which only opens on this computer. \
+             Set APP_URL in .env"
+        );
+    }
+
+    match (smtp, microsoft) {
+        (true, true) => Err(problem("set only SMTP_... or MICROSOFT_..., not both")),
+        (true, false) => {
+            let port = Config::get_or("SMTP_PORT", "587");
+            let port = port.parse();
+            Ok(Box::new(SmtpSender::new(SmtpSettings {
+                host: &get("SMTP_HOST"),
+                port: port.map_err(|_| problem("SMTP_PORT is not a port"))?,
+                username: &get("SMTP_USERNAME"),
+                password: &get("SMTP_PASSWORD"),
+                sender: &get("MAIL_FROM"),
+            })?))
+        }
+        (false, true) => Ok(Box::new(MicrosoftSender::new(MicrosoftSettings {
+            tenant_id: &get("MICROSOFT_TENANT_ID"),
+            client_id: &get("MICROSOFT_CLIENT_ID"),
+            client_secret: &get("MICROSOFT_CLIENT_SECRET"),
+            sender: &get("MAIL_FROM"),
+        })?)),
+        (false, false) => {
+            eprintln!("Warning: emails are only printed. Set SMTP_... or MICROSOFT_... in .env");
+            Ok(Box::new(PrintEmails))
+        }
     }
 }

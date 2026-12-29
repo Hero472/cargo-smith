@@ -160,6 +160,7 @@ cargo-smith = { version = "0.5", default-features = false, features = ["oauth"] 
 |---|---|
 | `oauth` | Logins with Google, GitHub and Discord |
 | `postgres`, `sqlite`, `turso` | `SqlStore`, to keep users in that database instead of MongoDB |
+| `smtp`, `microsoft` | [Sending emails](crates/smith-auth/docs/emails.md) with Google or others, or with Microsoft 365 |
 
 This library adds the MongoDB stores:
 
@@ -180,8 +181,11 @@ For [logins with Google and others](crates/smith-auth/docs/providers.md), pass a
 | File | What to change there |
 |---|---|
 | `roles.rs` | [Your roles and permissions](crates/smith-auth/docs/roles.md) |
-| `mailer.rs` | Send real emails. At first it only prints them |
+| `emails.rs` | [The look and the texts of all emails](crates/smith-auth/docs/emails.md), and your own |
 | `service.rs` | [Settings](crates/smith-auth/docs/accounts.md#settings), and more features with `with_...` |
+
+To send an email from a handler, take `mailer: web::Data<AppMailer>`. Emails are only printed until you [set up a service](crates/smith-auth/docs/emails.md) in `.env`,
+with `SMTP_...` or `MICROSOFT_...`. If a setting is missing, the app does not start and says which.
 
 It has these routes:
 

@@ -35,8 +35,9 @@ curl -X POST http://127.0.0.1:8080/auth/register \
   -d '{"username": "ana", "email": "ana@example.com", "password": "correct horse"}'
 ```
 
-New users get the `user` role. Before logging in, they have to verify their email. New projects do
-not send emails yet, but print them in the server's terminal. Copy the code from there:
+New users get the `user` role. Before logging in, they have to verify their email. New projects
+print emails in the server's terminal until you [set up a service](crates/smith-auth/docs/emails.md)
+in `.env`. Copy the code from there:
 
 ```bash
 curl -X POST http://127.0.0.1:8080/auth/verify-email \

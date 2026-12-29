@@ -10,7 +10,8 @@ use crate::features;
 /// Starts the HTTP server and runs it until it is stopped.
 pub async fn run() -> std::io::Result<()> {
     let db = config::database().await?;
-    let accounts = features::auth::service::accounts(&db)
+    let mailer = features::auth::mailer::mailer().map_err(std::io::Error::other)?;
+    let accounts = features::auth::service::accounts(&db, mailer.clone())
         .await
         .map_err(std::io::Error::other)?;
     let session = features::auth::service::session_config();
@@ -26,6 +27,7 @@ pub async fn run() -> std::io::Result<()> {
             .wrap(cors(&origins))
             .route("/health", web::get().to(|| async { "OK" }))
             .app_data(web::Data::new(accounts.clone()))
+            .app_data(web::Data::new(mailer.clone()))
             .app_data(web::Data::new(session.clone()))
             .configure(|cfg| features::auth::init(cfg, &accounts, &session))
             // Everything registered in `features::init` requires a valid session.

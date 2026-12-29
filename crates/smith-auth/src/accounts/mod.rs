@@ -27,6 +27,7 @@ pub use accounts::Accounts;
 
 #[cfg(test)]
 pub(crate) mod test_utils {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime};
 
@@ -37,8 +38,8 @@ pub(crate) mod test_utils {
     use super::mailer::{Email, MailError, Mailer, Message};
     use crate::common::lock;
     use crate::{
-        CurrentUser, MemorySessions, MemoryUsers, NewUser, Registration, Role, UserChange,
-        UserRecord,
+        CurrentUser, MemorySessions, MemoryUsers, NewUser, Registration, Role, StoreError,
+        UserChange, UserRecord, UserStore,
     };
 
     pub const PASSWORD: &str = "correct horse";
@@ -85,6 +86,67 @@ pub(crate) mod test_utils {
 
         pub fn count(&self) -> usize {
             lock(&self.0).len()
+        }
+    }
+
+    /// Users who registered `age` ago. While it is `broken`, passwords cannot be changed and
+    /// users not deleted, to see what is left when something stops halfway.
+    #[derive(Default)]
+    pub struct TestUsers {
+        pub users: MemoryUsers,
+        pub broken: AtomicBool,
+        pub age: Duration,
+    }
+
+    impl TestUsers {
+        fn check(&self) -> Result<(), StoreError> {
+            match self.broken.load(Ordering::Relaxed) {
+                true => Err(StoreError::Other("the database is down".into())),
+                false => Ok(()),
+            }
+        }
+
+        fn older(&self, mut user: UserRecord) -> UserRecord {
+            user.created_at -= self.age;
+            user
+        }
+    }
+
+    #[async_trait]
+    impl UserStore for Arc<TestUsers> {
+        async fn find_by_id(&self, id: &str) -> Result<Option<UserRecord>, StoreError> {
+            let user = self.users.find_by_id(id).await?;
+            Ok(user.map(|user| self.older(user)))
+        }
+
+        async fn find_by_username(&self, name: &str) -> Result<Option<UserRecord>, StoreError> {
+            let user = self.users.find_by_username(name).await?;
+            Ok(user.map(|user| self.older(user)))
+        }
+
+        async fn find_by_email(&self, email: &str) -> Result<Option<UserRecord>, StoreError> {
+            let user = self.users.find_by_email(email).await?;
+            Ok(user.map(|user| self.older(user)))
+        }
+
+        async fn find_by_role(&self, role: &str) -> Result<Vec<UserRecord>, StoreError> {
+            self.users.find_by_role(role).await
+        }
+
+        async fn create(&self, user: NewUser) -> Result<UserRecord, StoreError> {
+            Ok(self.older(self.users.create(user).await?))
+        }
+
+        async fn update(&self, id: &str, change: UserChange) -> Result<bool, StoreError> {
+            if matches!(change, UserChange::Password(_)) {
+                self.check()?;
+            }
+            self.users.update(id, change).await
+        }
+
+        async fn delete(&self, id: &str) -> Result<bool, StoreError> {
+            self.check()?;
+            self.users.delete(id).await
         }
     }
 

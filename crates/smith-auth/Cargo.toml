@@ -21,6 +21,9 @@ oauth = ["dep:reqwest"]
 postgres = ["dep:sqlx", "sqlx/postgres", "sqlx/tls-rustls-ring-webpki"]
 sqlite = ["dep:sqlx", "sqlx/sqlite"]
 turso = ["dep:reqwest"]
+# `SmtpSender` and `MicrosoftSender`, to send emails.
+smtp = ["dep:lettre"]
+microsoft = ["dep:reqwest"]
 
 [dependencies]
 actix-web.workspace = true
@@ -32,6 +35,7 @@ chrono.workspace = true
 hex = "0.4.3"
 hmac = "0.12"
 jsonwebtoken = "9.3.1"
+lettre = { version = "0.11.27", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"], optional = true }
 pbkdf2 = "0.12"
 reqwest = { version = "0.13.5", default-features = false, features = ["form", "json", "rustls"], optional = true }
 serde.workspace = true
@@ -47,6 +51,7 @@ uuid = { version = "1.26.1", features = ["v7"] }
 
 [dev-dependencies]
 futures-util = "0.3"
+maud = "0.27"
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 
 [lints]

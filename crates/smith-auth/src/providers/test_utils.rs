@@ -12,7 +12,9 @@ use super::{
     ProviderStart, ProviderUser,
 };
 use crate::common::lock;
-use crate::{Accounts, AccountsConfig, AuthError, MemoryIdentities, MemorySessions, MemoryUsers};
+use crate::{
+    Accounts, AccountsConfig, AuthError, MemoryIdentities, MemorySessions, MemoryUsers, UserStore,
+};
 
 /// Accepts codes like `id:email`, from logins that it saw start.
 pub struct FakeProvider {
@@ -63,11 +65,15 @@ pub fn setup() -> Accounts {
 
 /// With Google and GitHub.
 pub fn setup_with(config: AccountsConfig) -> Accounts {
+    setup_users(MemoryUsers::default(), config)
+}
+
+pub fn setup_users(users: impl UserStore, config: AccountsConfig) -> Accounts {
     let providers = [ProviderKind::Google, ProviderKind::GitHub].map(|kind| {
         let url = format!("https://app.test/auth/{}/callback", kind.as_str());
         Box::new(FakeProvider::new(kind, &url)) as Box<dyn Provider>
     });
-    Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config)
+    Accounts::with_config(users, MemorySessions::default(), config)
         .with_providers(MemoryIdentities::default(), providers.into())
         .unwrap()
 }

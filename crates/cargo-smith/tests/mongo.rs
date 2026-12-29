@@ -186,6 +186,9 @@ async fn stores_users_and_logins() {
     let old = now - Duration::from_secs(1);
     sessions.create(session("expired", old)).await.unwrap();
     assert!(!sessions.rotate("expired", "a", "b", later).await.unwrap());
+    assert!(!sessions.extend("expired", later).await.unwrap());
+    assert!(!sessions.extend("missing", later).await.unwrap());
+    assert!(sessions.extend("live", later).await.unwrap());
 
     // Only one of several simultaneous refreshes may win.
     let attempts = (0..10).map(|_| sessions.rotate("live", "a", "b", later));

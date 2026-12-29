@@ -50,7 +50,7 @@ pub fn check(app: &Server) {
     assert_eq!(verify(json!({ "token": token, "password": password })), 400);
     assert_eq!(register("bob", "bob@x.test", "correct horse").0, 201);
     app.wait_for_output("Hi bob,");
-    let code = app.wait_for_output("or this code: ");
+    let code = app.wait_for_line_after("Or type in this code:");
     assert_eq!(
         verify(json!({ "email": "bob@x.test", "code": "x", "password": password })),
         400
@@ -70,7 +70,7 @@ pub fn check(app: &Server) {
     let registered = app.call("POST", "/auth/register", "", eva.clone());
     assert_eq!(registered.0, 201);
     app.wait_for_output("Hi there, confirm");
-    let code = app.wait_for_output("or this code: ");
+    let code = app.wait_for_line_after("Or type in this code:");
     let body = json!({ "email": "eva@x.test", "code": code, "password": password });
     assert_eq!(verify(body), 200);
     let (status, body) = app.call("POST", "/auth/login", "", eva);

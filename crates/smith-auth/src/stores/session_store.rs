@@ -27,6 +27,15 @@ pub trait SessionStore: Send + Sync + 'static {
         expires_at: SystemTime,
     ) -> Result<bool, StoreError>;
 
+    /// Moves the expiry of a session, if it exists and has not expired. Returns whether it did.
+    ///
+    /// Must not bring back a session that was just deleted. Without this method, cookie logins
+    /// end after their time even if the user keeps coming back.
+    async fn extend(&self, id: &str, expires_at: SystemTime) -> Result<bool, StoreError> {
+        let _ = (id, expires_at);
+        Ok(false)
+    }
+
     async fn delete(&self, id: &str) -> Result<(), StoreError>;
 
     async fn delete_for_user(&self, user_id: &str) -> Result<(), StoreError>;

@@ -35,6 +35,7 @@ pub mod modular {
         pub const SERVICE: &str = include_str!("../../tpl/modular/auth/service.tpl");
         pub const MODEL: &str = include_str!("../../tpl/modular/auth/model.tpl");
         pub const ROLES: &str = include_str!("../../tpl/modular/auth/roles.tpl");
+        pub const EMAILS: &str = include_str!("../../tpl/modular/auth/emails.tpl");
         pub const MAILER: &str = include_str!("../../tpl/modular/auth/mailer.tpl");
 
         pub mod jwt {

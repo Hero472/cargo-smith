@@ -69,6 +69,8 @@ pub struct AccountsConfig {
     pub access_ttl: Duration,
     /// How long a refresh token works. Each refresh starts it again.
     pub refresh_ttl: Duration,
+    /// Emails users at each new login, in case it was someone else. Only to verified addresses.
+    pub login_emails: bool,
     /// How long links and codes work.
     pub times: Times,
 }
@@ -76,7 +78,7 @@ pub struct AccountsConfig {
 impl Default for AccountsConfig {
     /// Open to everyone. Username and email required, a login with either, but with
     /// [`AuthRoutes`] nothing else until the email is verified. Usernames of 3 to 64
-    /// characters and passwords of 8, 15 minutes of access and 7 days to refresh.
+    /// characters and passwords of 8, 15 minutes of access and 30 days to refresh.
     ///
     /// [`AuthRoutes`]: crate::AuthRoutes
     fn default() -> Self {
@@ -96,7 +98,8 @@ impl Default for AccountsConfig {
             login_limits: LoginLimits::default(),
             request_limits: RequestLimits::default(),
             access_ttl: Duration::from_secs(15 * 60),
-            refresh_ttl: Duration::from_secs(7 * 24 * 60 * 60),
+            refresh_ttl: Duration::from_secs(30 * 24 * 60 * 60),
+            login_emails: true,
             times: Times::default(),
         }
     }

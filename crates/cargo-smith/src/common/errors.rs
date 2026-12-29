@@ -4,7 +4,7 @@ use actix_web::{
     HttpResponse, ResponseError,
     http::{StatusCode, header},
 };
-use smith_auth::AuthError;
+use smith_auth::{AuthError, MailError};
 use thiserror::Error;
 
 use crate::common::response::ApiResponse;
@@ -30,6 +30,13 @@ pub enum AppError {
     Auth(#[from] AuthError),
     #[error(transparent)]
     Database(#[from] DbError),
+}
+
+/// For handlers that send an email with `?`.
+impl From<MailError> for AppError {
+    fn from(err: MailError) -> Self {
+        Self::Auth(err.into())
+    }
 }
 
 impl ResponseError for AppError {

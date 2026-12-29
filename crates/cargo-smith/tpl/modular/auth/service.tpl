@@ -1,15 +1,15 @@
 use std::io;
 
 use cargo_smith::{
-    Accounts, AccountsConfig, AppError, Config, Db, MongoSessions, MongoUsers,
+    Accounts, AccountsConfig, AppError, AppMailer, Config, Db, MongoSessions, MongoUsers,
     MongoVerifications, Role,
 };
 
-use super::mailer::ConsoleMailer;
+use super::mailer::mailer;
 use crate::server::config;
 
 /// Opens the stored users and logins.
-pub async fn accounts(db: &Db) -> Result<Accounts, AppError> {
+pub async fn accounts(db: &Db, mailer: AppMailer) -> Result<Accounts, AppError> {
     let settings = AccountsConfig {
         username_required: Config::get_or("USERNAME_REQUIRED", "true") == "true",
         verified_email_required: Config::get_or("VERIFIED_EMAIL_REQUIRED", "true") == "true",
@@ -20,7 +20,7 @@ pub async fn accounts(db: &Db) -> Result<Accounts, AppError> {
         MongoSessions::new(db).await?,
         settings,
     )
-    .with_email(MongoVerifications::new(db).await?, ConsoleMailer)
+    .with_email(MongoVerifications::new(db).await?, mailer)
     .with_roles(super::roles::ROLES);
     Ok(accounts)
 }
@@ -29,7 +29,8 @@ pub async fn accounts(db: &Db) -> Result<Accounts, AppError> {
 /// `cargo run -- make-admin ana`
 pub async fn make_admin(name: &str) -> io::Result<()> {
     let db = config::database().await?;
-    let accounts = accounts(&db).await.map_err(io::Error::other)?;
+    let mailer = mailer().map_err(io::Error::other)?;
+    let accounts = accounts(&db, mailer).await.map_err(io::Error::other)?;
     let user = accounts.find_user(name).await.map_err(io::Error::other)?;
     let user = user.ok_or_else(|| io::Error::other("no such user, register first"))?;
     let system = accounts.as_system();

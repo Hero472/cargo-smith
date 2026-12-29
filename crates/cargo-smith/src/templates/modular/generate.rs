@@ -14,10 +14,16 @@ pub fn run(project_name: &str, options: ProjectOptions) -> Result<()> {
     let root = Path::new(project_name);
     let crate_name = to_snake_case(project_name);
     let source = library_source(options.local);
+    let emails = if options.auth.is_some() {
+        r#", features = ["smtp", "microsoft"]"#
+    } else {
+        ""
+    };
     let values = [
         ("name", project_name),
         ("crate_name", crate_name.as_str()),
         ("cargo_smith_source", source.as_str()),
+        ("cargo_smith_features", emails),
     ];
 
     // 1. Files every project has

@@ -28,7 +28,14 @@ pub use smith_auth::{ProviderAnswer, ProviderLogin, ProviderOutcome, ProviderSta
 
 // Email
 pub use async_trait::async_trait;
+pub use smith_auth::{AppMailer, DefaultEmails, EmailBuilder, Emails, Image, Pages, Theme};
 pub use smith_auth::{Email, MailError, Mailer, Message};
+pub use smith_auth::{EmailContent, EmailFile, MemoryEmails, PrintEmails, SendEmail, SentEmail};
+pub use smith_auth::{LoginDetails, Recipient};
+#[cfg(feature = "microsoft")]
+pub use smith_auth::{MicrosoftSender, MicrosoftSettings};
+#[cfg(feature = "smtp")]
+pub use smith_auth::{SmtpSender, SmtpSettings};
 
 // Roles
 pub use smith_auth::{ActingAs, AsSystem, Permission, RequirePermission, Role};

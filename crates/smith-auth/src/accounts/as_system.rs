@@ -97,6 +97,10 @@ impl AsSystem<'_> {
     /// has to name another. Your own data about the user is only deleted by your
     /// [`UserData`](crate::UserData) and your [`Events`](crate::Events).
     ///
+    /// If it fails halfway, for example because the database is down, the user stays blocked.
+    /// Call it again to do the rest. Users who delete their own account cannot do that
+    /// themselves, as they are logged out.
+    ///
     /// # Errors
     /// [`AuthError::Forbidden`] if this is the last super admin.
     pub async fn delete_user(self, user_id: &str) -> Result<bool, AuthError> {

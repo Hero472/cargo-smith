@@ -371,7 +371,7 @@ async fn an_invitation_ends_and_its_email_can_fail() {
     #[async_trait]
     impl Mailer for Broken {
         async fn send(&self, _: Email) -> Result<(), MailError> {
-            Err(MailError("no connection".into()))
+            Err(MailError::temporary("no connection"))
         }
     }
     let accounts = super::accounts().with_email(MemoryVerifications::default(), Broken);

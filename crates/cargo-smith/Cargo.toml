@@ -27,6 +27,9 @@ oauth = ["smith-auth/oauth"]
 postgres = ["smith-auth/postgres"]
 sqlite = ["smith-auth/sqlite"]
 turso = ["smith-auth/turso"]
+# `SmtpSender` and `MicrosoftSender`, to send emails.
+smtp = ["smith-auth/smtp"]
+microsoft = ["smith-auth/microsoft"]
 
 [dependencies]
 actix-web.workspace = true

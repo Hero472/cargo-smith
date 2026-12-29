@@ -1,5 +1,6 @@
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde_json::Value;
 
@@ -449,10 +450,13 @@ impl Accounts {
         self.check_own_password(&user, current).await?;
 
         let hash = password::hash_async(new).await?;
+        // Before too, so that no old login stays open if this stops halfway.
+        self.logout_everywhere(user_id).await?;
         self.inner
             .users
             .update(user_id, UserChange::Password(hash))
             .await?;
+        // Again, for a login with the old password in between.
         self.logout_everywhere(user_id).await?;
         self.password_changed(&user).await?;
         self.tell_about(user_id, Event::PasswordChanged).await;
@@ -531,12 +535,22 @@ impl Accounts {
     }
 
     /// Deletes everything about a user. Returns `false` if there is no such user.
+    ///
+    /// If it stops halfway, the user stays blocked, and calling it again does the rest.
     pub(crate) async fn remove_user(&self, user_id: &str) -> Result<bool, AuthError> {
+        // Otherwise they could still log in halfway, without their two-factor login.
+        let block = UserChange::Block {
+            at: SystemTime::now(),
+            until: None,
+            reason: Some("being deleted".to_string()),
+        };
+        self.inner.users.update(user_id, block).await?;
+        self.logout_everywhere(user_id).await?;
+
         // Before the user, in case the table of the app refers to them.
         if let Some(profiles) = &self.user_data {
             profiles.delete(user_id).await?;
         }
-        let found = self.inner.users.delete(user_id).await?;
         if let Some(teams) = &self.teams {
             teams.store.remove_user(user_id).await?;
         }
@@ -549,6 +563,9 @@ impl Accounts {
         if let Some(email) = &self.email {
             email.verifications.delete_for_user(user_id).await?;
         }
+        // Last, so that a second try still finds them.
+        let found = self.inner.users.delete(user_id).await?;
+        // Again, for a login that started before the block.
         self.logout_everywhere(user_id).await?;
         Ok(found)
     }
@@ -565,10 +582,11 @@ impl Accounts {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
     use std::time::{Duration, SystemTime};
 
     use super::*;
-    use crate::accounts::test_utils::{PASSWORD, accounts, registration, stored_user};
+    use crate::accounts::test_utils::{PASSWORD, TestUsers, accounts, registration, stored_user};
     use crate::generate_secret;
     use crate::{AuthService, LoginLimits, MemorySessions, MemoryUsers};
 
@@ -821,6 +839,32 @@ mod tests {
         assert!(accounts.session_user(&cookie).await.unwrap().is_none());
         assert!(accounts.find_user("ana").await.unwrap().is_none());
         assert!(!accounts.as_system().delete_user(&user.id).await.unwrap());
+    }
+
+    #[actix_web::test]
+    async fn nobody_stays_logged_in_if_something_stops_halfway() {
+        let users = Arc::new(TestUsers::default());
+        let accounts = Accounts::new(users.clone(), MemorySessions::default());
+        let user = accounts.register(registration("ana", PASSWORD), None).await;
+        let user = user.unwrap().unwrap();
+        let ttl = Duration::from_secs(60);
+        let system = accounts.as_system();
+
+        // Changing the password
+        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        users.broken.store(true, Ordering::Relaxed);
+        let change = accounts.change_password(&user.id, PASSWORD, "battery staple");
+        assert!(change.await.is_err());
+        assert!(accounts.session_user(&cookie).await.unwrap().is_none());
+        assert!(accounts.login("ana", PASSWORD, None).await.is_ok());
+
+        // Deleting the user, which a second try finishes
+        assert!(system.delete_user(&user.id).await.is_err());
+        let login = accounts.login("ana", PASSWORD, None).await;
+        assert!(matches!(login, Err(AuthError::Blocked)));
+        users.broken.store(false, Ordering::Relaxed);
+        assert!(system.delete_user(&user.id).await.unwrap());
+        assert!(accounts.find_user("ana").await.unwrap().is_none());
     }
 
     #[actix_web::test]

@@ -43,6 +43,7 @@ fn write_feature(root: &Path, mode: AuthMode, values: &[(&str, &str)]) -> Result
     let files = [
         ("mod.rs", auth::MOD),
         ("controller.rs", controller),
+        ("emails.rs", auth::EMAILS),
         ("mailer.rs", auth::MAILER),
         ("roles.rs", auth::ROLES),
         ("service.rs", &service),

@@ -4,8 +4,9 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 use actix_web::{
-    Error,
+    Error, HttpMessage,
     body::{EitherBody, MessageBody},
+    cookie::Cookie,
     dev::{Service, ServiceRequest, ServiceResponse, forward_ready},
 };
 
@@ -15,6 +16,24 @@ use crate::AuthError;
 pub trait Gate: Clone + 'static {
     /// Rejects the request by returning an error. May add request extensions.
     fn check(&self, req: &ServiceRequest) -> impl Future<Output = Result<(), AuthError>>;
+}
+
+/// Left in the request by a [`Gate`] that renewed a session, to send with the response.
+pub struct RenewedCookie(pub Cookie<'static>);
+
+fn send_renewed_cookie<B>(response: &mut ServiceResponse<B>) {
+    let renewed = response.request().extensions_mut().remove();
+    let Some(RenewedCookie(cookie)) = renewed else {
+        return;
+    };
+    // A logout removes the cookie, which must stay removed.
+    let mut others = response.response().cookies();
+    if others.any(|other| other.name() == cookie.name()) {
+        return;
+    }
+    if let Err(err) = response.response_mut().add_cookie(&cookie) {
+        tracing::warn!("could not renew the session cookie: {err}");
+    }
 }
 
 /// Runs a [`Gate`] before the wrapped service.
@@ -39,11 +58,13 @@ where
         let service = self.service.clone();
         let gate = self.gate.clone();
         Box::pin(async move {
-            match gate.check(&req).await {
-                Ok(()) => Ok(service.call(req).await?.map_into_left_body()),
+            let mut response = match gate.check(&req).await {
+                Ok(()) => service.call(req).await?.map_into_left_body(),
                 // A response rather than an error, so outer middleware (CORS) still applies.
-                Err(err) => Ok(req.error_response(err).map_into_right_body()),
-            }
+                Err(err) => req.error_response(err).map_into_right_body(),
+            };
+            send_renewed_cookie(&mut response);
+            Ok(response)
         })
     }
 }

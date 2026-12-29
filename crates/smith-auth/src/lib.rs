@@ -8,6 +8,9 @@
 //! * [`Accounts::with_providers`] lets users log in with Google, GitHub, Discord or
 //!   another [`Provider`]. The three need the feature `oauth`.
 //! * [`Accounts::with_two_factor`] asks users who want it for a code from their phone too.
+//! * [`AppMailer`] writes the emails for all of this. Change them with [`Emails`], their look
+//!   with a [`Theme`], and write your own with [`EmailBuilder`]. `SmtpSender` and `MicrosoftSender` send them, with the feature `smtp` or
+//!   `microsoft`, or any other service through [`SendEmail`].
 //! * [`Teams`] groups users, with a role in each team that only counts there.
 //! * [`UserData`] asks users for your own data when they register, such as their company.
 //! * [`TokenData`] adds your own data to tokens.
@@ -50,6 +53,7 @@
 pub mod accounts;
 pub mod auth;
 pub mod common;
+pub mod emails;
 pub mod providers;
 pub mod roles;
 pub mod routes;
@@ -70,6 +74,20 @@ pub use accounts::registration::Registration;
 pub use accounts::times::Times;
 pub use accounts::token_data::TokenData;
 pub use accounts::user_data::UserData;
+
+// Emails
+pub use emails::builder::EmailBuilder;
+pub use emails::content::{EmailContent, EmailFile};
+pub use emails::defaults::{DefaultEmails, Emails, LoginDetails, Recipient};
+pub use emails::image::Image;
+pub use emails::mailer::{AppMailer, Pages};
+pub use emails::memory::{MemoryEmails, SentEmail};
+#[cfg(feature = "microsoft")]
+pub use emails::microsoft::{MicrosoftSender, MicrosoftSettings};
+pub use emails::send::{PrintEmails, SendEmail};
+#[cfg(feature = "smtp")]
+pub use emails::smtp::{SmtpSender, SmtpSettings};
+pub use emails::theme::Theme;
 
 // Auth & JWT
 pub use auth::auth::{AuthService, TokenPair, generate_secret};
@@ -133,6 +151,9 @@ mod guides {
     struct HowItWorks;
     #[doc = include_str!("../docs/accounts.md")]
     struct Accounts;
+    #[cfg(all(feature = "smtp", feature = "microsoft"))]
+    #[doc = include_str!("../docs/emails.md")]
+    struct Emails;
     #[doc = include_str!("../docs/tokens-and-sessions.md")]
     struct TokensAndSessions;
     #[doc = include_str!("../docs/roles.md")]

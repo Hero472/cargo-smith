@@ -83,6 +83,8 @@ impl Accounts {
         if !verifications.take(&link.token_hash).await? {
             return Err(REJECTED);
         }
+        // Before too, so that nobody stays logged in if this stops halfway.
+        self.shut_out(&user.id).await?;
         if !users.update(&user.id, UserChange::Password(hash)).await? {
             return Err(REJECTED);
         }
@@ -98,11 +100,8 @@ impl Accounts {
             users.update(&user.id, change).await?;
         }
 
-        // 3. Shut out whoever knew the old password, and let the user in
-        if let Some(providers) = &self.providers {
-            providers.store.disconnect_all(&user.id).await?;
-        }
-        self.logout_everywhere(&user.id).await?;
+        // 3. Shut out whoever used the old password in between, and let the user in
+        self.shut_out(&user.id).await?;
         self.discard_links(&link.email, Purpose::VerifyEmail)
             .await?;
         for name in user.username.iter().chain([&link.email]) {
@@ -110,6 +109,16 @@ impl Accounts {
         }
         self.password_changed(&user).await?;
         self.tell_about(&user.id, Event::PasswordChanged).await;
+        Ok(())
+    }
+
+    /// Ends all logins of a user and disconnects their providers.
+    async fn shut_out(&self, user_id: &str) -> Result<(), AuthError> {
+        // Logins first: whoever connects a provider needs one that is still open.
+        self.logout_everywhere(user_id).await?;
+        if let Some(providers) = &self.providers {
+            providers.store.disconnect_all(user_id).await?;
+        }
         Ok(())
     }
 
@@ -130,13 +139,15 @@ impl Accounts {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     use actix_web::rt;
 
     use super::*;
     use crate::accounts::messages::{RESEND_AFTER, max_links};
-    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration};
+    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, TestUsers, registration};
     use crate::{
         AccountsConfig, LoginLimits, MemorySessions, MemoryUsers, MemoryVerifications, Role,
         Verification,
@@ -207,6 +218,28 @@ mod tests {
         assert!(accounts.login("ana", PASSWORD, None).await.is_err());
         let notice = inbox.wait_for(2).await.message;
         assert!(matches!(notice, Message::PasswordChanged));
+    }
+
+    #[actix_web::test]
+    async fn nobody_stays_logged_in_if_it_stops_halfway() {
+        let (users, inbox) = (Arc::new(TestUsers::default()), Inbox::default());
+        let accounts = Accounts::new(users.clone(), MemorySessions::default())
+            .with_email(MemoryVerifications::default(), inbox.clone());
+        let ana = registration("ana", PASSWORD);
+        let user = accounts.as_system().create_user(ana, Role::USER).await;
+        let ttl = Duration::from_secs(60);
+        let cookie = accounts.start_session(&user.unwrap(), ttl).await.unwrap();
+
+        let token = request(&accounts, &inbox, 1).await;
+        users.broken.store(true, Ordering::Relaxed);
+        assert!(accounts.reset_password(&token, NEW).await.is_err());
+        assert!(accounts.session_user(&cookie).await.unwrap().is_none());
+
+        // Another link does the rest.
+        users.broken.store(false, Ordering::Relaxed);
+        let token = request(&accounts, &inbox, 2).await;
+        accounts.reset_password(&token, NEW).await.unwrap();
+        assert!(accounts.login("ana", NEW, None).await.is_ok());
     }
 
     /// Someone registered with Ana's email. She takes it over.

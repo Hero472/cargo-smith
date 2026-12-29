@@ -8,6 +8,7 @@
 //! ```
 
 mod accounts;
+mod emails;
 mod jwt;
 mod plain;
 mod projects;
@@ -28,11 +29,13 @@ fn generated_apps_work() {
     let (dir, bin) = build_apps();
     let start = |name: &str| {
         let binary = bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        Server::start(&binary, &dir.join(name))
+        Server::start(&binary, &dir.join(name), &[])
     };
+    let jwt_app = bin.join(format!("jwt-app{}", std::env::consts::EXE_SUFFIX));
     std::thread::scope(|scope| {
         scope.spawn(|| plain::check(&start("plain")));
         scope.spawn(|| jwt::check(&start("jwt-app"), &dir.join("jwt-app")));
         scope.spawn(|| session::check(&start("session-app")));
+        scope.spawn(|| emails::check(&jwt_app, &dir.join("jwt-app")));
     });
 }

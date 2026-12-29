@@ -121,6 +121,13 @@ impl SessionStore for MySessions {
         todo!("return whether a row changed: {id} {from} {to} {expires_at:?}")
     }
 
+    /// For cookie logins that go on while they are used. Without it they end after their time:
+    ///
+    /// UPDATE sessions SET expires_at = $expires_at WHERE id = $id AND expires_at > now()
+    async fn extend(&self, id: &str, expires_at: SystemTime) -> Result<bool, StoreError> {
+        todo!("return whether a row changed: {id} {expires_at:?}")
+    }
+
     async fn delete(&self, id: &str) -> Result<(), StoreError> {
         todo!("DELETE FROM sessions WHERE id = {id}")
     }

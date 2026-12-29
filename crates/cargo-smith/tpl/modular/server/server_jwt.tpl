@@ -8,7 +8,8 @@ use crate::features;
 pub async fn run() -> std::io::Result<()> {
     let db = config::database().await?;
     let auth = AuthService::from_env().map_err(std::io::Error::other)?;
-    let accounts = features::auth::service::accounts(&db)
+    let mailer = features::auth::mailer::mailer().map_err(std::io::Error::other)?;
+    let accounts = features::auth::service::accounts(&db, mailer.clone())
         .await
         .map_err(std::io::Error::other)?;
 
@@ -22,6 +23,7 @@ pub async fn run() -> std::io::Result<()> {
             .route("/health", web::get().to(|| async { "OK" }))
             .app_data(web::Data::new(auth.clone()))
             .app_data(web::Data::new(accounts.clone()))
+            .app_data(web::Data::new(mailer.clone()))
             .configure(|cfg| features::auth::init(cfg, &auth))
             // Everything registered in `features::init` requires a valid token.
             .service(

@@ -1,8 +1,9 @@
 use async_trait::async_trait;
 
-use crate::ProviderKind;
+use crate::{LoginDetails, ProviderKind};
 
-/// Sends emails. Implement it with SMTP or the service you use.
+/// Writes and sends emails. [`AppMailer`](crate::AppMailer) is ready to use, or
+/// implement it to do all of it yourself.
 ///
 /// Requests that anyone can make do not wait for it, because the time it takes
 /// would tell whether there was something to send. Failures are logged.
@@ -16,6 +17,8 @@ pub trait Mailer: Send + Sync + 'static {
 /// Not printable with `{:?}`, because it contains secrets.
 #[derive(Clone)]
 pub struct Email {
+    /// Who it is for, for example to look up their language.
+    pub user_id: String,
     pub to: String,
     /// `None` for users without one.
     pub username: Option<String>,
@@ -62,6 +65,10 @@ pub enum Message {
     /// Logins do not need a code any more. Say what to do if it was someone else: change the
     /// password and turn it on again.
     TwoFactorDisabled,
+    /// Someone logged in. Say what to do if it was someone else: reset the password, which
+    /// logs out every device. Not sent if
+    /// [`login_emails`](crate::AccountsConfig::login_emails) is off.
+    NewLogin(LoginDetails),
     /// Someone registered with the email of an existing account. Suggest to log in
     /// or to reset the password, and say to ignore the email if it was someone else.
     ///
@@ -71,5 +78,30 @@ pub enum Message {
 
 /// Why an email could not be sent.
 #[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct MailError(pub String);
+#[error("{message}")]
+#[non_exhaustive]
+pub struct MailError {
+    /// For your log. It can name your email service, so do not show it to users.
+    pub message: String,
+    /// Whether the same email can work later, for example because the service was not
+    /// reachable. Otherwise something has to change first, such as the address or a password.
+    pub temporary: bool,
+}
+
+impl MailError {
+    /// An error that stays until something changes.
+    pub fn permanent(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            temporary: false,
+        }
+    }
+
+    /// An error that can be gone the next time.
+    pub fn temporary(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            temporary: true,
+        }
+    }
+}

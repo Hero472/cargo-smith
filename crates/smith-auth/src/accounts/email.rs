@@ -299,7 +299,7 @@ mod tests {
 
     use super::*;
     use crate::accounts::messages::{RESEND_AFTER, max_links};
-    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration};
+    use crate::accounts::test_utils::{self, EMAIL, Inbox, PASSWORD, registration};
     use crate::{
         AccountsConfig, LoginLimits, MemorySessions, MemoryUsers, MemoryVerifications,
         Registration, RequestLimits,
@@ -616,5 +616,44 @@ mod tests {
         assert!(accounts.verify_email(&token, PASSWORD, None).await.is_err());
         let user = accounts.find_user("ana").await.unwrap().unwrap();
         assert!(user.email_verified_at.is_none());
+    }
+
+    #[actix_web::test]
+    async fn new_logins_are_told_to_verified_users() {
+        let inbox = Inbox::default();
+        let accounts =
+            test_utils::accounts().with_email(MemoryVerifications::default(), inbox.clone());
+        let mut user = test_utils::stored_user(&accounts).await;
+        let ttl = Duration::from_secs(60);
+        let hours_ago = |hours: u64| SystemTime::now() - Duration::from_secs(hours * 60 * 60);
+        user.email = Some(EMAIL.into());
+
+        for verified in [None, Some(hours_ago(0))] {
+            user.email_verified_at = verified;
+            accounts.start_session(&user, ttl).await.unwrap();
+        }
+        rt::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(inbox.count(), 0);
+
+        user.email_verified_at = Some(hours_ago(1));
+        for _ in 0..8 {
+            accounts.start_session(&user, ttl).await.unwrap();
+        }
+        let message = inbox.wait_for(5).await.message;
+        assert!(matches!(message, Message::NewLogin(_)));
+        rt::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(inbox.count(), 5, "limited, not to flood the inbox");
+
+        let quiet = AccountsConfig {
+            login_emails: false,
+            ..AccountsConfig::default()
+        };
+        let inbox = Inbox::default();
+        let accounts =
+            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), quiet)
+                .with_email(MemoryVerifications::default(), inbox.clone());
+        accounts.start_session(&user, ttl).await.unwrap();
+        rt::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(inbox.count(), 0);
     }
 }

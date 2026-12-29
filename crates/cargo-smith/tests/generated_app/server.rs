@@ -48,7 +48,21 @@ impl Server {
         panic!("no output starting with {prefix:?}");
     }
 
-    pub fn start(binary: &Path, project: &Path) -> Self {
+    /// Waits for a line, and returns the one after the last of them.
+    pub fn wait_for_line_after(&self, line: &str) -> String {
+        for _ in 0..100 {
+            let lines = self.output.lock().unwrap();
+            let found = lines.iter().rposition(|l| l == line);
+            if let Some(next) = found.and_then(|i| lines.get(i + 1)) {
+                return next.clone();
+            }
+            drop(lines);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!("no line after {line:?}");
+    }
+
+    pub fn start(binary: &Path, project: &Path, settings: &[(&str, &str)]) -> Self {
         let port = TcpListener::bind("127.0.0.1:0")
             .and_then(|l| l.local_addr())
             .unwrap()
@@ -58,6 +72,7 @@ impl Server {
             .env("USERNAME_REQUIRED", "false")
             .env("ALLOWED_ORIGINS", "http://web.test")
             .env_remove("JWT_SECRET")
+            .envs(settings.iter().copied())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -84,6 +99,20 @@ impl Server {
             std::thread::sleep(Duration::from_millis(100));
         }
         panic!("{} did not start", binary.display());
+    }
+
+    /// Whether the app refuses to start with these settings.
+    pub fn refuses(&self, settings: &[(&str, &str)]) -> bool {
+        // The command fails for a missing user too, so look at the reason.
+        !self.errors(settings).contains("no such user")
+    }
+
+    /// What the app prints as errors and warnings when it starts with these settings.
+    pub fn errors(&self, settings: &[(&str, &str)]) -> String {
+        let mut command = app_command(&self.binary, &self.project, self.port);
+        let command = command.args(["make-admin", "nobody"]);
+        let output = command.envs(settings.iter().copied()).output().unwrap();
+        String::from_utf8_lossy(&output.stderr).into_owned()
     }
 
     /// Runs the app with arguments, on the same database. Returns whether it succeeded.

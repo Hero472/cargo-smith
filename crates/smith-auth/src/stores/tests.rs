@@ -195,7 +195,17 @@ async fn sessions(store: &impl SessionStore) {
     store.create(old.clone()).await.unwrap();
     assert!(!store.rotate(&old.id, "a", "b", later).await.unwrap());
 
+    assert!(!store.extend(&old.id, later).await.unwrap());
+    assert!(store.extend(&cookie.id, later).await.unwrap());
+    let extended = store.find(&cookie.id).await.unwrap().unwrap();
+    let expected = Session {
+        expires_at: later,
+        ..cookie.clone()
+    };
+    assert_eq!(extended, expected);
+
     store.delete(&cookie.id).await.unwrap();
+    assert!(!store.extend(&cookie.id, later).await.unwrap());
     assert!(store.find(&cookie.id).await.unwrap().is_none());
     assert!(store.find(&jwt.id).await.unwrap().is_some());
     store.delete_for_user("someone else").await.unwrap();

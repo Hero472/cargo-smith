@@ -11,7 +11,7 @@
       count the proxy instead of the client, or lets clients invent their address.
 - [ ] With cookies: `secure: true`, and `CrossOriginProtection` around the whole app. `AuthRoutes::cookies` protects its
       own routes and those with `login_required`.
-- [ ] **Your `Mailer` sends real emails** and never logs them. The links and codes in them are secret.
+- [ ] **Your `Mailer` [sends real emails](emails.md)** and never logs them. The links and codes in them are secret.
 - [ ] **Someone looked at every route**: does it need a login, a permission, or a team member?
 - [ ] The admins have long passwords and two-factor login. You can
       [require it](personalization.md#two-factor-login-for-admins).

@@ -43,6 +43,7 @@ async fn edit_post(user: CurrentUser) -> Result<String, AuthError> { // 401 with
 | Ask users for my own data, invite people, set my own rules | [Making it yours](docs/personalization.md) |
 | Understand what happens inside | [How it works](docs/how-it-works.md) |
 | Verify emails, reset passwords, change settings | [Users, passwords and emails](docs/accounts.md) |
+| Send emails with Google or Microsoft, change them, and write your own | [Sending emails](docs/emails.md) |
 | Choose between JWT and cookies, or put my own data in the token | [Tokens and sessions](docs/tokens-and-sessions.md) |
 | Decide who may do what, or block users | [Roles and permissions](docs/roles.md) |
 | Have groups with their own roles | [Teams](docs/teams.md) |
@@ -83,8 +84,8 @@ project with login. For another database, implement [two small traits](docs/data
 ## Good to know
 
 - Requires Rust 1.88.
-- The feature `oauth` adds Google, GitHub and Discord, and `postgres`, `sqlite` or `turso` a database. Everything
-  else is always there.
+- The feature `oauth` adds Google, GitHub and Discord, and `postgres`, `sqlite` or `turso` a database.
+  `smtp` and `microsoft` send your emails. Everything else is always there.
 - This is a young crate without an outside audit. Its [limits](docs/production.md#what-it-does-not-do) are
   written down.
 

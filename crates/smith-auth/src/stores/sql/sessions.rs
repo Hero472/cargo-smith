@@ -61,6 +61,12 @@ impl SessionStore for SqlStore {
         Ok(self.db.execute(sql, params).await? > 0)
     }
 
+    async fn extend(&self, id: &str, expires_at: SystemTime) -> Result<bool, StoreError> {
+        let sql = "UPDATE auth_sessions SET expires_at = $2 WHERE id = $1 AND expires_at > $3";
+        let params = params![id, expires_at, SystemTime::now()];
+        Ok(self.db.execute(sql, params).await? > 0)
+    }
+
     async fn delete(&self, id: &str) -> Result<(), StoreError> {
         let sql = "DELETE FROM auth_sessions WHERE id = $1";
         self.db.execute(sql, params![id]).await?;

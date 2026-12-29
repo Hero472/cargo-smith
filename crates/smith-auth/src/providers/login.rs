@@ -15,6 +15,8 @@ use crate::stores::{Identity, LoginAttempt, NewUser, StoreError, UserRecord};
 use crate::{Accounts, AuthError, AuthService, Event, Login, Role, generate_secret};
 
 const MAX_ID_BYTES: usize = 255;
+/// A registration that is not finished after this will never be.
+const UNFINISHED_AFTER: Duration = Duration::from_secs(5 * 60);
 const REJECTED: AuthError =
     AuthError::Invalid("this login expired or was started in another browser, try again");
 
@@ -82,7 +84,8 @@ impl Accounts {
     ///
     /// # Errors
     /// * [`AuthError::AccountExists`] if there is an account with the same email. The
-    ///   user has to log in to it and connect the provider.
+    ///   user has to log in to it and connect the provider. If nobody can, because the
+    ///   registration with a provider stopped halfway, it is finished after 5 minutes.
     /// * [`AuthError::Invalid`] if the user cancelled, took more than 10 minutes, or
     ///   started in another browser, and without a verified email if
     ///   [`email_required`](crate::AccountsConfig::email_required) is set.
@@ -148,14 +151,23 @@ impl Accounts {
             store.disconnect(&identity.user_id, provider).await?;
         }
 
-        let user = self.register_from_provider(found.verified_email).await?;
-        let identity = Identity {
+        let identity = |user: &UserRecord| Identity {
             provider: provider.to_string(),
             subject: found.id.clone(),
             user_id: user.id.clone(),
             connected_at: SystemTime::now(),
         };
-        let connected = settings.store.connect(identity).await;
+        let email = found.verified_email.as_deref();
+        if let Some(user) = self.find_unfinished(settings, email).await? {
+            // Unlike below, the user is not new, so they are never removed.
+            if !settings.store.connect(identity(&user)).await? {
+                return Err(AuthError::AccountExists);
+            }
+            return self.let_in(user).await;
+        }
+
+        let user = self.register_from_provider(found.verified_email).await?;
+        let connected = settings.store.connect(identity(&user)).await;
         if matches!(connected, Ok(true)) {
             self.tell(Event::Registered(user.clone())).await;
             return Ok(ProviderLogin {
@@ -172,6 +184,28 @@ impl Accounts {
             None => None,
         };
         self.let_in(user.ok_or(REJECTED)?).await
+    }
+
+    /// Finds an account that nobody can log in to, because it was stored but never connected
+    /// to its provider. Whoever has its verified email may have it.
+    async fn find_unfinished(
+        &self,
+        settings: &ProviderSettings,
+        verified_email: Option<&str>,
+    ) -> Result<Option<UserRecord>, AuthError> {
+        let Some(email) = verified_email.and_then(|email| self.usable_email(email)) else {
+            return Ok(None);
+        };
+        let user = self.find_user(&email).await?.filter(|user| {
+            user.password_hash.is_none()
+                && user.email_verified_at.is_some()
+                && !user.is_blocked()
+                // Another request may still be registering a newer one.
+                && user.created_at + UNFINISHED_AFTER <= SystemTime::now()
+        });
+        let Some(user) = user else { return Ok(None) };
+        let connected = settings.store.find_for_user(&user.id).await?;
+        Ok(connected.is_empty().then_some(user))
     }
 
     /// The same conditions as for a login with a password.
@@ -269,8 +303,11 @@ pub(super) fn code_challenge(verifier: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
-    use crate::providers::test_utils::{Browser, setup, setup_with};
+    use crate::accounts::test_utils::TestUsers;
+    use crate::providers::test_utils::{Browser, setup, setup_users, setup_with};
     use crate::{AccountsConfig, MemoryIdentities, Registration};
     use ProviderKind::{GitHub, Google};
 
@@ -335,6 +372,48 @@ mod tests {
         accounts.register(registration, None).await.unwrap();
         for profile in ["1:ana@example.com", "1:ANA@example.com"] {
             let login = Browser::log_in(&accounts, Google, profile).await;
+            assert!(matches!(login, Err(AuthError::AccountExists)));
+        }
+    }
+
+    #[actix_web::test]
+    async fn finishes_registrations_that_stopped_halfway() {
+        const PROFILE: &str = "1:ana@example.com";
+        let ana = |verified: bool, password: Option<&str>| NewUser {
+            username: None,
+            email: Some("ana@example.com".into()),
+            email_verified_at: verified.then(SystemTime::now),
+            password_hash: password.map(str::to_string),
+            role: Role::USER.as_str().into(),
+        };
+        let with_age = |age| {
+            let users = TestUsers {
+                age,
+                ..Default::default()
+            };
+            setup_users(Arc::new(users), AccountsConfig::default())
+        };
+
+        // Stored, but never connected
+        let accounts = with_age(UNFINISHED_AFTER);
+        let user = accounts.create_new_user(ana(true, None)).await.unwrap();
+        for _ in 0..2 {
+            let login = Browser::log_in(&accounts, Google, PROFILE).await.unwrap();
+            assert_eq!(login.login.into_user().unwrap().id, user.id);
+        }
+        // Now it has an owner.
+        let other = Browser::log_in(&accounts, GitHub, "2:ana@example.com").await;
+        assert!(matches!(other, Err(AuthError::AccountExists)));
+
+        // Maybe not finished yet, invited, or with a password
+        for (age, user) in [
+            (Duration::ZERO, ana(true, None)),
+            (UNFINISHED_AFTER, ana(false, None)),
+            (UNFINISHED_AFTER, ana(true, Some("hash"))),
+        ] {
+            let accounts = with_age(age);
+            accounts.create_new_user(user).await.unwrap();
+            let login = Browser::log_in(&accounts, Google, PROFILE).await;
             assert!(matches!(login, Err(AuthError::AccountExists)));
         }
     }

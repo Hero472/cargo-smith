@@ -8,17 +8,18 @@ pub struct SessionConfig {
     pub cookie_name: String,
     /// Send the cookie over HTTPS only. Turn off just for local development.
     pub secure: bool,
-    /// How long a login lasts.
+    /// How long a login lasts without being used. [`SessionMiddleware`](crate::SessionMiddleware)
+    /// starts it again when the user comes back, at most once a day.
     pub ttl: Duration,
 }
 
 impl Default for SessionConfig {
-    /// A secure cookie named `session` that lasts 7 days.
+    /// A secure cookie named `session` that lasts 30 days without use.
     fn default() -> Self {
         Self {
             cookie_name: "session".to_string(),
             secure: true,
-            ttl: Duration::from_secs(7 * 24 * 60 * 60),
+            ttl: Duration::from_secs(30 * 24 * 60 * 60),
         }
     }
 }

@@ -7,14 +7,20 @@ use std::time::{Duration, SystemTime};
 use actix_web::rt;
 
 use super::Accounts;
-use super::limiter::Limiter;
+use super::events::Event;
+use super::limiter::{Key, Limiter};
 use super::mailer::{Email, Mailer, Message};
 use crate::common::lock;
 use crate::stores::{Purpose, UserRecord, Verification, VerificationStore};
-use crate::{AuthError, AuthService, generate_secret};
+use crate::{AuthError, AuthService, LoginDetails, generate_secret};
 
 /// The shortest time between two links to one address for the same purpose.
 pub(super) const RESEND_AFTER: Duration = Duration::from_secs(60);
+/// Whoever verified their address this recently is logging in for the first time.
+const JUST_VERIFIED: Duration = Duration::from_secs(5 * 60);
+/// Enough to notice, without flooding the inbox of someone whose script logs in each time.
+const LOGIN_EMAILS_PER_HOUR: u32 = 5;
+const HOUR: Duration = Duration::from_secs(60 * 60);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How many links that still work can be sent to one address.
@@ -35,6 +41,8 @@ pub(super) struct EmailSender {
     preparing: Mutex<HashSet<(String, Purpose)>>,
     /// At most one "you already have an account" a day.
     pub(super) notices: Limiter,
+    /// Emails about new logins to one user in an hour.
+    logins: Limiter,
     /// Guesses of the code for one address in a day, however short the links work.
     pub(super) codes: Limiter,
 }
@@ -46,6 +54,7 @@ impl EmailSender {
             mailer: Box::new(mailer),
             preparing: Mutex::default(),
             notices: Limiter::new(DAY),
+            logins: Limiter::new(HOUR),
             codes: Limiter::new(DAY),
         }
     }
@@ -57,6 +66,7 @@ impl EmailSender {
         message: Message,
     ) -> Result<(), AuthError> {
         let email = Email {
+            user_id: user.id.clone(),
             to: address.to_string(),
             username: user.username.clone(),
             message,
@@ -80,6 +90,22 @@ impl Accounts {
             let sender = accounts.email_sender()?;
             sender.send(&user, &address, message).await
         });
+    }
+
+    /// Tells the event and the user that someone logged in.
+    pub(super) async fn logged_in(&self, user: &UserRecord) {
+        self.tell(Event::LoggedIn(user.clone())).await;
+
+        let now = SystemTime::now();
+        // Strangers can own an address that was not verified.
+        let known = user
+            .email_verified_at
+            .is_some_and(|at| at + JUST_VERIFIED < now);
+        let Some(sender) = &self.email else { return };
+        let key = [(Key::Name(user.id.clone()), LOGIN_EMAILS_PER_HOUR)];
+        if known && self.inner.config.login_emails && sender.logins.attempt(&key).is_ok() {
+            self.notify_in_background(user, Message::NewLogin(LoginDetails::new(now)));
+        }
     }
 
     /// Stores a new link for an address and returns its token, unless too many were

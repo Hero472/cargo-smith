@@ -94,6 +94,13 @@ impl SessionStore for MongoSessions {
         Ok(result.map_err(store_error)?.matched_count > 0)
     }
 
+    async fn extend(&self, id: &str, expires_at: SystemTime) -> Result<bool, StoreError> {
+        let current = doc! { "_id": id, "expires_at": { "$gt": DateTime::now() } };
+        let next = doc! { "$set": { "expires_at": DateTime::from_system_time(expires_at) } };
+        let result = self.0.update_one(current, next).await;
+        Ok(result.map_err(store_error)?.matched_count > 0)
+    }
+
     async fn delete(&self, id: &str) -> Result<(), StoreError> {
         let result = self.0.delete_one(doc! { "_id": id }).await;
         result.map(|_| ()).map_err(store_error)

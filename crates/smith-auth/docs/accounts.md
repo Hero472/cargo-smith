@@ -45,43 +45,24 @@ can promote others in the app, with [`acting_as`](roles.md#acting-on-other-users
 
 ## Emails
 
-The crate decides what to send and to whom. You send it, by implementing `Mailer`:
+The crate decides what to send and to whom. `AppMailer` writes it, and a service sends it:
 
 ```rust
-use smith_auth::{Email, MailError, Mailer, Message, async_trait};
+use smith_auth::{
+    Accounts, AppMailer, MemorySessions, MemoryUsers, MemoryVerifications, PrintEmails, Theme,
+};
 
-struct MyMailer;
-
-#[async_trait]
-impl Mailer for MyMailer {
-    async fn send(&self, email: Email) -> Result<(), MailError> {
-        let text = match &email.message {
-            Message::VerifyEmail { token, code } => {
-                format!("Open https://example.com/verify?token={token} or type in {code}")
-            }
-            Message::ResetPassword { token } => {
-                format!("New password: https://example.com/reset?token={token}")
-            }
-            Message::Invited { token } => {
-                format!("Join us: https://example.com/invitation?token={token}")
-            }
-            Message::PasswordChanged => "Your password was changed. Not you? Reset it.".into(),
-            Message::AlreadyRegistered => "You already have an account. Log in instead.".into(),
-            // `Message` can get more variants, so there must be an answer for the rest.
-            _ => return Err(MailError("no text for this message".into())),
-        };
-        send_with_your_service(&email.to, &text)
-            .await
-            .map_err(MailError)
-    }
-}
-
-async fn send_with_your_service(to: &str, text: &str) -> Result<(), String> {
-    todo!("SMTP, or a service, to {to}: {text}")
-}
+# fn example() -> Result<(), smith_auth::AuthError> {
+let mailer = AppMailer::new(Theme::new("My App"), "https://example.com", PrintEmails)?;
+let accounts = Accounts::new(MemoryUsers::default(), MemorySessions::default())
+    .with_email(MemoryVerifications::default(), mailer);
+# Ok(())
+# }
 ```
 
-Then turn it on with `.with_email(MemoryVerifications::default(), MyMailer)`, or with your [database](databases.md).
+[Sending emails](emails.md) shows how to send them with Google, Microsoft 365 or another service, and how to change
+what they say and how they look. Keep the verifications in your [database](databases.md). To write everything yourself,
+implement `Mailer`.
 
 ### Verifying an email
 
@@ -155,6 +136,8 @@ async fn my_account(accounts: &Accounts, user: &CurrentUser) -> Result<(), AuthE
 }
 ```
 
+- If deleting fails halfway, for example because the database is down, the user stays blocked. Call `delete_user`
+  again to do the rest. Users cannot do that themselves, as they are logged out, so log the error.
 - Refer to users by `user.id` in your own data. Usernames can change, and the old one is free for others.
 - `as_system()` checks nothing. Use it for the user's own account, as here, or for what the app does by itself.
   To block or delete **someone else**, see [acting on others](roles.md#acting-on-other-users).
@@ -201,7 +184,8 @@ fn accounts() -> Accounts {
 | `times` | | [How long links and codes work](personalization.md#how-long-links-and-codes-work) |
 | `login_limits` | 10, 50 and 100 in 15 minutes | Failed logins for one account from one address, for all accounts from one address, and for one account from everywhere |
 | `request_limits` | 30 in 15 minutes | Registering, asking for emails and trying codes, from one address |
-| `access_ttl`, `refresh_ttl` | 15 minutes, 7 days | How long JWTs work |
+| `access_ttl`, `refresh_ttl` | 15 minutes, 30 days | How long JWTs work. Each refresh starts the 30 days again |
+| `login_emails` | `true` | Emails users at each new login |
 | `admins_enter_teams` | `false` | See [teams](teams.md) |
 
 After 100 failures for one account, only addresses where the user logged in during the last 30 days can still
