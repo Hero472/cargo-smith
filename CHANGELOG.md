@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.6.0] - Unreleased
 
-Uses `smith-auth` 0.2.0.
+Uses `smith-auth` 0.2.1.
 
 ### Added
 
@@ -45,6 +45,9 @@ Uses `smith-auth` 0.2.0.
   password stayed logged in.
 - If a registration with Google or another provider stopped halfway, nobody could log in to the account. Now the next
   login with the same verified email finishes it, after 5 minutes.
+- `smith-auth` 0.2.1: both crates turned on all default features of `actix-web`, also in apps that had turned them off.
+  Such an app accepted compressed requests again, and a tiny one can expand into a huge one. Now they only turn on
+  `cookies`. If your app needs another feature, such as `macros`, turn it on in its own `Cargo.toml`.
 
 ## [0.5.0] - 2026-12-26
 

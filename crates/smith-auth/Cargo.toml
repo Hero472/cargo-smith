@@ -4,7 +4,7 @@ description = "Users, JWT or session logins, roles and permissions for Actix Web
 readme = "README.md"
 keywords = ["actix", "auth", "jwt", "permissions", "middleware"]
 categories = ["authentication", "web-programming"]
-version = "0.2.0"
+version = "0.2.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -50,6 +50,7 @@ url = "2.5.8"
 uuid = { version = "1.26.1", features = ["v7"] }
 
 [dev-dependencies]
+actix-web = { workspace = true, features = ["macros"] }
 futures-util = "0.3"
 maud = "0.27"
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
