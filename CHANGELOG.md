@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.6.0] - Unreleased
 
+Uses `smith-auth` 0.2.0.
+
 ### Added
 
 - `AppMailer` in `smith-auth` writes and sends all emails. Every email about accounts has a default that you can change
