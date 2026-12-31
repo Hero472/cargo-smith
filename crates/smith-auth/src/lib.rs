@@ -50,16 +50,16 @@
 //! # }
 //! ```
 
-pub mod accounts;
-pub mod auth;
-pub mod common;
-pub mod emails;
-pub mod providers;
-pub mod roles;
-pub mod routes;
-pub mod stores;
-pub mod teams;
-pub mod two_factor;
+mod accounts;
+mod auth;
+mod common;
+mod emails;
+mod providers;
+mod roles;
+mod routes;
+mod stores;
+mod teams;
+mod two_factor;
 
 // Accounts
 pub use accounts::acting_as::ActingAs;

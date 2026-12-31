@@ -55,6 +55,9 @@ Uses `smith-auth` 0.2.2.
 - **Breaking, after `smith-auth` 0.2.2:** `Accounts::change_username` takes the `CurrentUser` instead of an ID, and
   returns `()`. To rename someone by their ID, call `accounts.as_system().change_username(id, name)`. That one checks no
   login, and also allows reserved names.
+- **Breaking, after `smith-auth` 0.2.2:** everything is imported from the top, as in `use smith_auth::Accounts;`. The
+  longer paths, such as `smith_auth::accounts::config::AccountsConfig`, are gone. If you use one, remove the middle.
+  In `cargo-smith`, so is `common::roles`: use `cargo_smith::{Role, Permission}`.
 - Cookie logins are renewed when the user comes back, as JWT logins already were. They used to end after their time
   even for people who use the app every day.
 - `MailError` tells whether trying again can help. Create it with `MailError::permanent("...")` or

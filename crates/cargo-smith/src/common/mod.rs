@@ -5,5 +5,3 @@ pub mod middleware;
 
 pub mod errors;
 pub mod response;
-
-pub use smith_auth::roles;
