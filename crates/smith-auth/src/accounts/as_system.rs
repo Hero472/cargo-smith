@@ -2,10 +2,9 @@
 
 use std::time::SystemTime;
 
-use super::accounts::Inner;
+use super::Accounts;
 use super::events::Event;
-use super::{Accounts, validation};
-use crate::stores::{StoreError, UserChange, UserRecord};
+use crate::stores::{UserChange, UserRecord};
 use crate::{AuthError, Registration, Role};
 
 /// Does something to a user without asking who wants it. From
@@ -41,10 +40,10 @@ impl AsSystem<'_> {
     ) -> Result<UserRecord, AuthError> {
         let accounts = self.0;
         accounts.find_role(role.as_str())?;
-        let mut registration = accounts.validate(registration)?;
+        let mut registration = accounts.inner.validate(registration)?;
         let profile = registration.profile.take();
         accounts.check_profile(profile.as_ref()).await?;
-        let user = accounts.store(registration, role).await?;
+        let user = accounts.inner.store(registration, role).await?;
         accounts
             .save_profile_or_undo(&user, profile.as_ref())
             .await?;
@@ -150,38 +149,5 @@ impl AsSystem<'_> {
         let undo = UserChange::Role(user.role.clone());
         let change = UserChange::Role(role.as_str().to_string());
         accounts.change_unless_last_admin(&user, change, undo).await
-    }
-
-    /// Changes a username, or removes it with `None`. Returns `false` if there is no such
-    /// user. Reserved names are allowed.
-    ///
-    /// # Errors
-    /// Like [`Accounts::change_username`], which is for users who rename themselves.
-    pub async fn change_username(
-        self,
-        user_id: &str,
-        username: Option<&str>,
-    ) -> Result<bool, AuthError> {
-        let Inner { users, config, .. } = &*self.0.inner;
-        let username = username.map(validation::normalize);
-        if let Some(username) = &username {
-            validation::check_username(username, config)?;
-        } else {
-            if config.username_required {
-                return Err(AuthError::Invalid("username is required"));
-            }
-            match users.find_by_id(user_id).await? {
-                Some(user) if user.email.is_none() => {
-                    return Err(AuthError::Invalid("username or email is required"));
-                }
-                Some(_) => {}
-                None => return Ok(false),
-            }
-        }
-        let changed = users.update(user_id, UserChange::Username(username)).await;
-        changed.map_err(|e| match e {
-            StoreError::DuplicateUsername => AuthError::UsernameTaken,
-            other => other.into(),
-        })
     }
 }

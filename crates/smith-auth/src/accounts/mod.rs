@@ -13,17 +13,21 @@ pub(crate) mod identity;
 mod invitations;
 pub mod limiter;
 pub mod logged_in;
+mod login;
 pub mod mailer;
 mod messages;
 pub(crate) mod open_login;
 mod password_reset;
+mod passwords;
 pub mod registration;
+mod remove_user;
 mod roles;
 mod sessions;
 pub mod times;
 pub mod token_data;
 mod tokens;
 pub mod user_data;
+mod usernames;
 mod validation;
 
 pub use accounts::Accounts;
@@ -177,6 +181,13 @@ pub(crate) mod test_utils {
             email: Some(format!("{}@example.com", username.trim())),
             password: password.into(),
             profile: None,
+        }
+    }
+
+    pub fn without_username(name: &str) -> Registration {
+        Registration {
+            username: None,
+            ..registration(name, PASSWORD)
         }
     }
 

@@ -48,7 +48,7 @@ impl Accounts {
         let (user, session) = self.open_login(user).await?;
         if user.password_hash.is_some() {
             let password = password.ok_or(AuthError::Forbidden("password required".into()))?;
-            self.check_own_password(&user, password).await?;
+            self.inner.check_own_password(&user, password).await?;
         } else if session.created_at + RECENT <= SystemTime::now() {
             return Err(AuthError::Forbidden("log in again to do this".into()));
         }

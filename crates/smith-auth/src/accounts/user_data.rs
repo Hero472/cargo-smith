@@ -157,6 +157,25 @@ impl Accounts {
         profiles.save(&user, form).await
     }
 
+    /// Whether the app accepts a profile that has the right fields.
+    pub(super) async fn check_profile(&self, form: Option<&Value>) -> Result<(), AuthError> {
+        match (&self.user_data, form) {
+            (Some(profiles), Some(form)) => profiles.check(form).await,
+            _ => Ok(()),
+        }
+    }
+
+    pub(super) async fn save_profile(
+        &self,
+        user: &UserRecord,
+        form: Option<&Value>,
+    ) -> Result<(), AuthError> {
+        match (&self.user_data, form) {
+            (Some(profiles), Some(form)) => profiles.save(user, form).await,
+            _ => Ok(()),
+        }
+    }
+
     pub(crate) fn has_profiles(&self) -> bool {
         self.user_data.is_some()
     }

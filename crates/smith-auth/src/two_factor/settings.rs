@@ -48,6 +48,18 @@ impl TwoFactorSettings {
         })
     }
 
+    /// Turns it off, without a code.
+    pub(crate) async fn forget_user(&self, user_id: &str) -> Result<(), AuthError> {
+        self.store.delete(user_id).await?;
+        Ok(())
+    }
+
+    /// Stops the logins that still wait for a code.
+    pub(crate) async fn stop_logins(&self, user_id: &str) -> Result<(), AuthError> {
+        self.store.delete_logins(user_id).await?;
+        Ok(())
+    }
+
     /// What is stored for a user who has turned it on.
     pub(super) async fn enabled(&self, user_id: &str) -> Result<Option<TwoFactor>, AuthError> {
         let found = self.store.find(user_id).await?;

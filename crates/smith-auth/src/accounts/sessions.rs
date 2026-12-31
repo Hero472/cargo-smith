@@ -32,6 +32,29 @@ impl Accounts {
         Ok(token)
     }
 
+    /// Ends the login that `user` is using.
+    ///
+    /// Cookie sessions stop working at once. For JWTs, refreshing stops, but an
+    /// access token already issued works until it expires, 15 minutes by default.
+    pub async fn logout(&self, user: &CurrentUser) -> Result<(), AuthError> {
+        if let Some(id) = &user.session_id {
+            self.inner.sessions.delete(id).await?;
+            self.tell_logged_out(&user.id, Some(id)).await;
+        }
+        Ok(())
+    }
+
+    /// Ends every login of a user, with the same limits as [`logout`](Self::logout). Also
+    /// those that still wait for a code.
+    pub async fn logout_everywhere(&self, user_id: &str) -> Result<(), AuthError> {
+        if let Some(two_factor) = &self.two_factor {
+            two_factor.stop_logins(user_id).await?;
+        }
+        self.inner.sessions.delete_for_user(user_id).await?;
+        self.tell_logged_out(user_id, None).await;
+        Ok(())
+    }
+
     #[cfg(test)]
     pub(crate) async fn store_session(&self, session: Session) -> Result<(), AuthError> {
         Ok(self.inner.sessions.create(session).await?)

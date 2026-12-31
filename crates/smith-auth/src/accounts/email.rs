@@ -247,17 +247,19 @@ impl Accounts {
         self.apply_verification(verification).await
     }
 
-    async fn apply_verification(&self, verification: Verification) -> Result<(), AuthError> {
-        let verifications = &self.email_sender()?.verifications;
-        if !verifications.take(&verification.token_hash).await? {
-            return Err(REJECTED);
-        }
+    /// Whoever used the link or the code has shown that the email is theirs. Returns `false`
+    /// if there is no such user any more.
+    pub(super) async fn mark_verified(&self, link: &Verification) -> Result<bool, AuthError> {
         let change = UserChange::VerifyEmail {
-            address: verification.email.clone(),
+            address: link.email.clone(),
             at: SystemTime::now(),
         };
-        let users = &self.inner.users;
-        if !users.update(&verification.user_id, change).await? {
+        Ok(self.inner.users.update(&link.user_id, change).await?)
+    }
+
+    async fn apply_verification(&self, verification: Verification) -> Result<(), AuthError> {
+        self.use_up(&verification, REJECTED).await?;
+        if !self.mark_verified(&verification).await? {
             return Err(REJECTED);
         }
         self.discard_links(&verification.email, verification.purpose)

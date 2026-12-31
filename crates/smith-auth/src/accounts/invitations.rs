@@ -1,11 +1,9 @@
 //! Gives people an account, for which they choose the password themselves.
 
-use std::time::SystemTime;
-
 use super::events::Event;
 use super::mailer::Message;
 use super::{Accounts, validation};
-use crate::stores::{NewUser, Purpose, StoreError, UserChange, UserRecord};
+use crate::stores::{NewUser, Purpose, UserChange, UserRecord};
 use crate::{ActingAs, AsSystem, AuthError, AuthService, Role};
 
 const REJECTED: AuthError = AuthError::Invalid("this invitation was used already, or is too old");
@@ -49,10 +47,7 @@ impl AsSystem<'_> {
                     password_hash: None,
                     role: role.as_str().to_string(),
                 };
-                let user = users.create(user).await.map_err(|err| match err {
-                    StoreError::DuplicateEmail => AuthError::EmailTaken,
-                    err => err.into(),
-                })?;
+                let user = accounts.inner.create_user(user).await?;
                 if let Err(err) = accounts.send_invitation(&user, &email).await {
                     accounts.remove_user(&user.id).await?;
                     return Err(err);
@@ -96,30 +91,19 @@ impl Accounts {
     /// [`AuthError::PasswordTooShort`] or [`AuthError::Invalid`] if the password is not
     /// acceptable, which does not use up the link.
     pub async fn accept_invitation(&self, token: &str, password: &str) -> Result<(), AuthError> {
-        validation::check_password(password, self.inner.config.min_password_length)?;
+        self.inner.check_new_password(password)?;
         let (link, user) = self.find_link(token, Purpose::Invitation, REJECTED).await?;
         if !user.is_invited() {
             return Err(REJECTED);
         }
 
         let hash = self.inner.passwords.hash(password).await?;
-        if !self
-            .email_sender()?
-            .verifications
-            .take(&link.token_hash)
-            .await?
-        {
-            return Err(REJECTED);
-        }
+        self.use_up(&link, REJECTED).await?;
         let users = &self.inner.users;
         if !users.update(&user.id, UserChange::Password(hash)).await? {
             return Err(REJECTED);
         }
-        let change = UserChange::VerifyEmail {
-            address: link.email.clone(),
-            at: SystemTime::now(),
-        };
-        users.update(&user.id, change).await?;
+        self.mark_verified(&link).await?;
         self.discard_links(&link.email, Purpose::Invitation).await?;
         self.tell_about(&user.id, Event::Registered).await;
         Ok(())

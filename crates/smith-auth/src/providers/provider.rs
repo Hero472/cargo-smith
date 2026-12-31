@@ -59,7 +59,7 @@ pub enum ProviderError {
 }
 
 pub(crate) struct ProviderSettings {
-    pub(crate) store: Box<dyn IdentityStore>,
+    pub(super) store: Box<dyn IdentityStore>,
     providers: Vec<Box<dyn Provider>>,
 }
 
@@ -93,6 +93,12 @@ impl ProviderSettings {
             store: Box::new(store),
             providers,
         })
+    }
+
+    /// Disconnects all providers of a user.
+    pub(crate) async fn forget_user(&self, user_id: &str) -> Result<(), AuthError> {
+        self.store.disconnect_all(user_id).await?;
+        Ok(())
     }
 
     pub(super) fn find(&self, name: &str) -> Option<&dyn Provider> {

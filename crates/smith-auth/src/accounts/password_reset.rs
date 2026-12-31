@@ -4,14 +4,12 @@
 //! accounts and try a few on each, until one is right.
 
 use std::net::IpAddr;
-use std::time::SystemTime;
 
-use super::events::Event;
 use super::mailer::Message;
 use super::messages::in_background;
 use super::{Accounts, validation};
 use crate::AuthError;
-use crate::stores::{Purpose, UserChange, UserRecord};
+use crate::stores::Purpose;
 
 const REJECTED: AuthError = AuthError::Invalid("this link was used already, or is too old");
 
@@ -69,9 +67,7 @@ impl Accounts {
     /// [`AuthError::PasswordTooShort`] or [`AuthError::Invalid`] if the password is
     /// not acceptable, which does not use up the link.
     pub async fn reset_password(&self, token: &str, new: &str) -> Result<(), AuthError> {
-        validation::check_password(new, self.inner.config.min_password_length)?;
-        let verifications = &self.email_sender()?.verifications;
-        let users = &self.inner.users;
+        self.inner.check_new_password(new)?;
 
         // 1. Check the link
         let found = self.find_link(token, Purpose::ResetPassword, REJECTED);
@@ -79,36 +75,26 @@ impl Accounts {
 
         // 2. Use it up, and change the password
         let hash = self.inner.passwords.hash(new).await?;
-        if !verifications.take(&link.token_hash).await? {
-            return Err(REJECTED);
-        }
-        // Before too, so that nobody stays logged in if this stops halfway.
-        self.shut_out(&user.id).await?;
-        if !users.update(&user.id, UserChange::Password(hash)).await? {
+        self.use_up(&link, REJECTED).await?;
+        let shut_out = async || self.shut_out(&user.id).await;
+        if !self.replace_password(&user, hash, shut_out).await? {
             return Err(REJECTED);
         }
         if user.email_verified_at.is_none() {
             // Whoever turned it on never showed that the email is theirs.
             if let Some(two_factor) = &self.two_factor {
-                two_factor.store.delete(&user.id).await?;
+                two_factor.forget_user(&user.id).await?;
             }
-            let change = UserChange::VerifyEmail {
-                address: link.email.clone(),
-                at: SystemTime::now(),
-            };
-            users.update(&user.id, change).await?;
+            self.mark_verified(&link).await?;
         }
 
-        // 3. Shut out whoever used the old password in between, and let the user in
-        self.shut_out(&user.id).await?;
+        // 3. Let the user in
         self.discard_links(&link.email, Purpose::VerifyEmail)
             .await?;
         for name in user.username.iter().chain([&link.email]) {
             self.inner.limiter.reset(name);
         }
-        self.password_changed(&user).await?;
-        self.tell_about(&user.id, Event::PasswordChanged).await;
-        Ok(())
+        self.password_changed(&user).await
     }
 
     /// Ends all logins of a user and disconnects their providers.
@@ -116,22 +102,8 @@ impl Accounts {
         // Logins first: whoever connects a provider needs one that is still open.
         self.logout_everywhere(user_id).await?;
         if let Some(providers) = &self.providers {
-            providers.store.disconnect_all(user_id).await?;
+            providers.forget_user(user_id).await?;
         }
-        Ok(())
-    }
-
-    /// Cancels pending resets and tells the user, in case it was someone else.
-    pub(super) async fn password_changed(&self, user: &UserRecord) -> Result<(), AuthError> {
-        let (Some(_), Some(address)) = (&self.email, user.email.clone()) else {
-            return Ok(());
-        };
-        self.discard_links(&address, Purpose::ResetPassword).await?;
-        let (accounts, user) = (self.clone(), user.clone());
-        in_background(async move {
-            let sender = accounts.email_sender()?;
-            sender.send(&user, &address, Message::PasswordChanged).await
-        });
         Ok(())
     }
 }
@@ -150,7 +122,8 @@ mod tests {
         EMAIL, Inbox, PASSWORD, TestUsers, builder, registration, session,
     };
     use crate::{
-        AccountsConfig, LoginLimits, MemorySessions, MemoryVerifications, Role, Verification,
+        AccountsConfig, LoginLimits, MemorySessions, MemoryVerifications, Role, UserChange,
+        UserRecord, Verification,
     };
 
     const NEW: &str = "battery staple";

@@ -59,6 +59,12 @@ impl EmailSender {
         }
     }
 
+    /// Makes all links and codes of a user stop working.
+    pub(crate) async fn forget_user(&self, user_id: &str) -> Result<(), AuthError> {
+        self.verifications.delete_for_user(user_id).await?;
+        Ok(())
+    }
+
     pub async fn send(
         &self,
         user: &UserRecord,
@@ -166,6 +172,20 @@ impl Accounts {
         match user.filter(|user| user.email.as_ref() == Some(&link.email)) {
             Some(user) => Ok((link, user)),
             None => Err(rejected),
+        }
+    }
+
+    /// Uses up a link, which only one of several requests can do.
+    pub(super) async fn use_up(
+        &self,
+        link: &Verification,
+        rejected: AuthError,
+    ) -> Result<(), AuthError> {
+        let verifications = &self.email_sender()?.verifications;
+        if verifications.take(&link.token_hash).await? {
+            Ok(())
+        } else {
+            Err(rejected)
         }
     }
 

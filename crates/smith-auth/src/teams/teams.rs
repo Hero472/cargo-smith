@@ -13,7 +13,7 @@ const MAX_NAME_CHARS: usize = 100;
 pub(super) const NOT_FOUND: AuthError = AuthError::NotFound("team not found");
 
 pub(crate) struct TeamSettings {
-    pub(crate) store: Box<dyn TeamStore>,
+    pub(super) store: Box<dyn TeamStore>,
     pub(super) roles: TeamRoles,
 }
 
@@ -25,6 +25,12 @@ impl TeamSettings {
             store: Box::new(store),
             roles: TeamRoles::new(roles)?,
         })
+    }
+
+    /// Takes a user out of all their teams, also as the only leader.
+    pub(crate) async fn forget_user(&self, user_id: &str) -> Result<(), AuthError> {
+        self.store.remove_user(user_id).await?;
+        Ok(())
     }
 
     pub(super) fn member(&self, member: TeamMember) -> Member {
