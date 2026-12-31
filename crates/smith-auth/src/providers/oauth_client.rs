@@ -94,10 +94,10 @@ struct TokenAnswer {
 
 impl OAuthClient {
     /// # Errors
-    /// [`AuthError::Internal`] if the ID or the secret is empty, or an address of the
+    /// [`AuthError::Setup`] if the ID or the secret is empty, or an address of the
     /// provider does not use HTTPS.
     pub fn new(settings: OAuthSettings<'_>) -> Result<Self, AuthError> {
-        let problem = |text: &str| AuthError::Internal(format!("OAuth: {text}"));
+        let problem = |text: &str| AuthError::setup(format!("OAuth: {text}"));
         if settings.client_id.is_empty() || settings.client_secret.is_empty() {
             return Err(problem("the client ID and secret are required"));
         }

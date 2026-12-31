@@ -85,13 +85,13 @@ struct GraphError {
 }
 
 impl MicrosoftSender {
-    /// Fails if a setting is missing or wrong. Does not connect yet.
+    /// Fails with [`AuthError::Setup`] if a setting is missing or wrong. Does not connect yet.
     pub fn new(settings: MicrosoftSettings<'_>) -> Result<Self, AuthError> {
         Self::at(settings, LOGIN, GRAPH)
     }
 
     fn at(settings: MicrosoftSettings<'_>, login: &str, graph: &str) -> Result<Self, AuthError> {
-        let problem = |text: &str| AuthError::Internal(format!("Microsoft: {text}"));
+        let problem = |text: &str| AuthError::setup(format!("Microsoft: {text}"));
         let MicrosoftSettings {
             tenant_id,
             client_id,
@@ -506,7 +506,12 @@ mod tests {
 
     #[test]
     fn refuses_bad_settings() {
-        let problem = |settings| MicrosoftSender::new(settings).err().unwrap().to_string();
+        let problem = |settings| {
+            MicrosoftSender::new(settings)
+                .err()
+                .unwrap()
+                .into_setup_problem()
+        };
         assert!(MicrosoftSender::new(SETTINGS).is_ok());
         let tenant_id = "";
         assert!(

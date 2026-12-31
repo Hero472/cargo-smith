@@ -77,7 +77,7 @@ pub enum AuthError {
     Password(#[from] bcrypt::BcryptError),
     #[error("{0}")]
     Encryption(&'static str),
-    /// A mistake in how the app is set up. See
+    /// A mistake in how the app is set up. It says what to change. See
     /// [`AccountsBuilder::build`](crate::AccountsBuilder::build).
     #[error("setup: {0}")]
     Setup(String),
@@ -102,6 +102,15 @@ pub enum AuthError {
 impl AuthError {
     pub(crate) fn setup(problem: impl Into<String>) -> Self {
         Self::Setup(problem.into())
+    }
+
+    /// What [`AuthError::Setup`] says. Tests use it to refuse any other error.
+    #[cfg(test)]
+    pub(crate) fn into_setup_problem(self) -> String {
+        match self {
+            Self::Setup(problem) => problem,
+            other => panic!("not a setup error: {other:?}"),
+        }
     }
 
     pub(crate) fn missing(permission: Permission) -> Self {

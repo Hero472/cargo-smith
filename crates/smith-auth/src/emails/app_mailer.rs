@@ -63,9 +63,10 @@ impl AppMailer {
     /// Sends the default emails. `app_url` is the address of your pages, such as
     /// `https://example.com`.
     ///
-    /// Fails if the address or something in the theme is wrong.
+    /// Fails with [`AuthError::Setup`] if the address or something in the theme is wrong.
     pub fn new(theme: Theme, app_url: &str, sender: impl SendEmail) -> Result<Self, AuthError> {
-        check_link("the address of the app", app_url, &WEB)?;
+        check_link("the address of the app", app_url, &WEB)
+            .map_err(|err| AuthError::setup(err.to_string()))?;
         Self {
             theme: Arc::new(theme),
             app_url: app_url.trim_end_matches('/').into(),
@@ -188,7 +189,7 @@ impl AppMailer {
                 username: None,
                 message,
             };
-            let problem = |text| AuthError::Internal(format!("the email `{name}`: {text}"));
+            let problem = |text| AuthError::setup(format!("the email `{name}`: {text}"));
             let written = self.write_in(&email, None);
             let written = written.map_err(|err| problem(err.to_string()))?;
             // Readers see only one of them.
@@ -369,7 +370,8 @@ mod tests {
                 EmailBuilder::new("Hi").code(code)
             }
         }
-        let problem = |result: Result<AppMailer, AuthError>| result.err().unwrap().to_string();
+        let problem =
+            |result: Result<AppMailer, AuthError>| result.err().unwrap().into_setup_problem();
         assert!(problem(mailer().with_emails(NoLink)).contains("reset_password"));
         assert!(problem(mailer().with_emails(OnlyHtml)).contains("verify_email"));
         assert!(mailer().with_emails(OnlyCode).is_ok());

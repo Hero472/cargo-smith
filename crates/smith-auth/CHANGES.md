@@ -29,6 +29,8 @@ Database tables and the ready-made routes stay the same. The compiler finds near
 
   A mistake is now always the error `AuthError::Setup`. Some used to panic, and others were `AuthError::Internal` or
   `AuthError::TwoFactorNotConfigured`. If you match on every `AuthError`, add it.
+- Mistakes in the settings of `SmtpSender`, `MicrosoftSender`, `AppMailer`, `OAuthClient` and the providers are also
+  `AuthError::Setup`. They were `AuthError::Internal`, and a wrong app address was `AuthError::Mail`.
 - **Breaking:** `Accounts::change_username` takes the `CurrentUser` instead of an ID, and
   returns `()`. To rename someone by their ID, call `accounts.as_system().change_username(id, name)`. That one checks no
   login, and also allows reserved names.

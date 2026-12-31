@@ -49,13 +49,13 @@ pub struct SmtpSender {
 }
 
 impl SmtpSender {
-    /// Fails if a setting is missing or wrong. Does not connect yet.
+    /// Fails with [`AuthError::Setup`] if a setting is missing or wrong. Does not connect yet.
     pub fn new(settings: SmtpSettings<'_>) -> Result<Self, AuthError> {
         Self::build(settings, !is_local(settings.host))
     }
 
     fn build(settings: SmtpSettings<'_>, encrypt: bool) -> Result<Self, AuthError> {
-        let problem = |text: &str| AuthError::Internal(format!("SMTP: {text}"));
+        let problem = |text: &str| AuthError::setup(format!("SMTP: {text}"));
         let SmtpSettings {
             host,
             port,
@@ -297,7 +297,10 @@ mod tests {
     }
 
     fn problem(settings: SmtpSettings<'_>) -> String {
-        SmtpSender::new(settings).err().unwrap().to_string()
+        SmtpSender::new(settings)
+            .err()
+            .unwrap()
+            .into_setup_problem()
     }
 
     #[actix_web::test]

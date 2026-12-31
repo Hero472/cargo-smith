@@ -145,6 +145,8 @@ fn login_pages_get_all_parameters() {
         assert_eq!(parameters[name], value, "{name}");
     }
     assert!(!url.as_str().contains("secret") && !url.as_str().contains("verifier"));
-    assert!(Google::new("", "secret", RETURN_URL).is_err());
-    assert!(Google::new("id", "", RETURN_URL).is_err());
+    for (id, secret) in [("", "secret"), ("id", "")] {
+        let problem = Google::new(id, secret, RETURN_URL).err().unwrap();
+        assert!(problem.into_setup_problem().contains("client ID"));
+    }
 }
