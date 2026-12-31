@@ -6,12 +6,11 @@ mod email;
 mod login;
 pub mod login_required;
 mod providers;
-#[allow(clippy::module_inception)]
-pub mod routes;
+pub mod setup;
 mod two_factor;
 
 pub use login_required::LoginRequired;
-pub use routes::AuthRoutes;
+pub use setup::AuthRoutes;
 
 #[cfg(test)]
 mod tests;

@@ -1,10 +1,9 @@
-//! Shared web utilities: errors and middleware.
+//! What every other folder may use.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-pub mod middleware;
-
 pub mod errors;
+pub mod limiter;
 
 /// Nothing in this crate panics while holding a lock, so poisoning can be ignored.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

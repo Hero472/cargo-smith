@@ -1,229 +1,146 @@
 //! Registration, login and logout.
 
-#[allow(clippy::module_inception)]
-pub mod accounts;
-pub mod acting_as;
-pub mod as_system;
-mod builder;
-pub mod config;
-pub mod cookie;
-mod email;
+pub mod admin;
 pub mod events;
-pub(crate) mod identity;
-mod invitations;
-pub mod limiter;
-pub mod logged_in;
-mod login;
-pub mod mailer;
-mod messages;
-pub(crate) mod open_login;
-mod password_reset;
-mod passwords;
+pub mod login;
+pub mod messages;
+pub mod passwords;
 pub mod registration;
-mod remove_user;
-mod roles;
-mod sessions;
-pub mod times;
-pub mod token_data;
-mod tokens;
-pub mod user_data;
-mod usernames;
+pub mod setup;
+#[cfg(test)]
+pub(crate) mod test_utils;
 mod validation;
 
-pub use accounts::Accounts;
-pub use builder::AccountsBuilder;
+use std::net::IpAddr;
+use std::sync::Arc;
 
-#[cfg(test)]
-pub(crate) mod test_utils {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
-    use std::time::{Duration, SystemTime};
+use crate::AuthError;
+use crate::auth::password::Passwords;
+use crate::common::limiter::{Limiter, LoginLimiter};
+use crate::providers::ProviderSettings;
+use crate::roles::RoleSet;
+use crate::stores::{NewUser, SessionStore, StoreError, UserRecord, UserStore};
+use crate::teams::TeamSettings;
+use crate::two_factor::TwoFactorSettings;
+use events::Events;
+use login::token_data::LoadJson;
+use messages::links::EmailSender;
+use registration::user_data::JsonProfiles;
+pub use setup::builder::AccountsBuilder;
+use setup::config::AccountsConfig;
+use setup::times::Times;
 
-    use actix_web::rt;
-    use async_trait::async_trait;
+/// Registration, login and logout, on top of a [`UserStore`] and a [`SessionStore`].
+///
+/// After [`login`](Self::login), either issue JWTs with
+/// [`issue_tokens`](Self::issue_tokens) or start a cookie session with
+/// [`start_session`](Self::start_session). Both can be ended early.
+///
+/// Usernames and emails are case-insensitive and stored in lowercase. Cloning is cheap.
+#[derive(Clone)]
+pub struct Accounts {
+    inner: Arc<Inner>,
+    email: Option<Arc<EmailSender>>,
+    token_data: Option<Arc<dyn LoadJson>>,
+    user_data: Option<Arc<dyn JsonProfiles>>,
+    events: Option<Arc<dyn Events>>,
+    pub(crate) roles: RoleSet,
+    pub(crate) teams: Option<Arc<TeamSettings>>,
+    pub(crate) providers: Option<Arc<ProviderSettings>>,
+    pub(crate) two_factor: Option<Arc<TwoFactorSettings>>,
+    /// Roles that cannot do anything without two-factor login.
+    pub(crate) two_factor_roles: Vec<&'static str>,
+}
 
-    use super::mailer::{Email, MailError, Mailer, Message};
-    use super::{Accounts, AccountsBuilder};
-    use crate::common::lock;
-    use crate::{
-        CurrentUser, MemorySessions, MemoryUsers, NewUser, Registration, Role, StoreError,
-        UserChange, UserRecord, UserStore,
-    };
+struct Inner {
+    users: Box<dyn UserStore>,
+    sessions: Box<dyn SessionStore>,
+    config: AccountsConfig,
+    limiter: LoginLimiter,
+    passwords: Passwords,
+    requests: Limiter,
+}
 
-    pub const PASSWORD: &str = "correct horse";
-    /// The email of `registration("ana", ...)`.
-    pub const EMAIL: &str = "ana@example.com";
-
-    /// Keeps the emails instead of sending them. All must be for Ana, except invitations.
-    #[derive(Clone, Default)]
-    pub struct Inbox(Arc<Mutex<Vec<Email>>>);
-
-    #[async_trait]
-    impl Mailer for Inbox {
-        async fn send(&self, email: Email) -> Result<(), MailError> {
-            lock(&self.0).push(email);
-            Ok(())
+impl Inner {
+    fn new(
+        users: Box<dyn UserStore>,
+        sessions: Box<dyn SessionStore>,
+        config: AccountsConfig,
+    ) -> Self {
+        Self {
+            users,
+            sessions,
+            limiter: LoginLimiter::new(config.login_limits),
+            passwords: Passwords::new(config.passwords_at_once),
+            requests: Limiter::new(config.request_limits.window),
+            config,
         }
     }
+}
 
-    impl Inbox {
-        /// Waits for the message number `count`, which is sent in the background.
-        pub async fn wait_for(&self, count: usize) -> Email {
-            for _ in 0..1000 {
-                if let Some(email) = lock(&self.0).get(count - 1) {
-                    if !matches!(email.message, Message::Invited { .. }) {
-                        assert_eq!(
-                            (&*email.to, email.username.as_deref()),
-                            (EMAIL, Some("ana"))
-                        );
-                    }
-                    return email.clone();
-                }
-                rt::time::sleep(Duration::from_millis(10)).await;
-            }
-            panic!("message {count} did not arrive");
-        }
-
-        /// The token and code of a message to verify an email.
-        pub async fn secrets(&self, count: usize) -> (String, String) {
-            match self.wait_for(count).await.message {
-                Message::VerifyEmail { token, code } => (token, code),
-                _ => panic!("message {count} does not verify an email"),
-            }
-        }
-
-        pub fn count(&self) -> usize {
-            lock(&self.0).len()
-        }
+impl Accounts {
+    /// Starts setting up the accounts of an app, with the stores that every app needs. Turn
+    /// on the rest, and then call [`build`](AccountsBuilder::build).
+    pub fn builder(users: impl UserStore, sessions: impl SessionStore) -> AccountsBuilder {
+        AccountsBuilder::new(users, sessions)
     }
 
-    /// Users who registered `age` ago. While it is `broken`, passwords cannot be changed and
-    /// users not deleted, to see what is left when something stops halfway.
-    #[derive(Default)]
-    pub struct TestUsers {
-        pub users: MemoryUsers,
-        pub broken: AtomicBool,
-        pub age: Duration,
+    pub(crate) fn times(&self) -> &Times {
+        &self.inner.config.times
     }
 
-    impl TestUsers {
-        fn check(&self) -> Result<(), StoreError> {
-            match self.broken.load(Ordering::Relaxed) {
-                true => Err(StoreError::Other("the database is down".into())),
-                false => Ok(()),
-            }
-        }
-
-        fn older(&self, mut user: UserRecord) -> UserRecord {
-            user.created_at -= self.age;
-            user
-        }
+    pub(crate) fn verified_email_required(&self) -> bool {
+        self.inner.config.verified_email_required
     }
 
-    #[async_trait]
-    impl UserStore for Arc<TestUsers> {
-        async fn find_by_id(&self, id: &str) -> Result<Option<UserRecord>, StoreError> {
-            let user = self.users.find_by_id(id).await?;
-            Ok(user.map(|user| self.older(user)))
-        }
-
-        async fn find_by_username(&self, name: &str) -> Result<Option<UserRecord>, StoreError> {
-            let user = self.users.find_by_username(name).await?;
-            Ok(user.map(|user| self.older(user)))
-        }
-
-        async fn find_by_email(&self, email: &str) -> Result<Option<UserRecord>, StoreError> {
-            let user = self.users.find_by_email(email).await?;
-            Ok(user.map(|user| self.older(user)))
-        }
-
-        async fn find_by_role(&self, role: &str) -> Result<Vec<UserRecord>, StoreError> {
-            self.users.find_by_role(role).await
-        }
-
-        async fn create(&self, user: NewUser) -> Result<UserRecord, StoreError> {
-            Ok(self.older(self.users.create(user).await?))
-        }
-
-        async fn update(&self, id: &str, change: UserChange) -> Result<bool, StoreError> {
-            if matches!(change, UserChange::Password(_)) {
-                self.check()?;
-            }
-            self.users.update(id, change).await
-        }
-
-        async fn delete(&self, id: &str) -> Result<bool, StoreError> {
-            self.check()?;
-            self.users.delete(id).await
-        }
+    pub(crate) fn sends_emails(&self) -> bool {
+        self.email.is_some()
     }
 
-    pub fn accounts() -> Accounts {
-        builder().build().unwrap()
+    /// Whether users can do nothing before they verify their email.
+    pub(crate) fn verified_email_only(&self) -> bool {
+        let config = &self.inner.config;
+        let only = config.verified_email_only || !config.allowed_email_domains.is_empty();
+        only && self.email.is_some()
     }
 
-    /// To turn on more than [`accounts`] has.
-    pub fn builder() -> AccountsBuilder {
-        Accounts::builder(MemoryUsers::default(), MemorySessions::default())
+    pub(crate) fn login_limiter(&self) -> &LoginLimiter {
+        &self.inner.limiter
     }
 
-    /// The same users and logins, as before the app sent emails.
-    pub fn without_email(accounts: &Accounts) -> Accounts {
-        Accounts {
-            email: None,
-            ..accounts.clone()
-        }
+    pub(crate) fn admins_enter_teams(&self) -> bool {
+        self.inner.config.admins_enter_teams
     }
 
-    pub fn registration(username: &str, password: &str) -> Registration {
-        Registration {
-            username: Some(username.into()),
-            email: Some(format!("{}@example.com", username.trim())),
-            password: password.into(),
-            profile: None,
-        }
+    /// Counts a request that anyone can make, without being logged in.
+    pub(crate) fn limit_requests(&self, ip: Option<IpAddr>) -> Result<(), AuthError> {
+        let limit = self.inner.config.request_limits.per_ip;
+        self.inner.requests.attempt_ip(ip, limit)
     }
 
-    pub fn without_username(name: &str) -> Registration {
-        Registration {
-            username: None,
-            ..registration(name, PASSWORD)
-        }
+    /// An email in the form it is stored in, or `None` if it is not acceptable.
+    pub(crate) fn usable_email(&self, email: &str) -> Option<String> {
+        let email = validation::normalize(email);
+        validation::check_email(&email).is_ok().then_some(email)
     }
 
-    /// Logs a user in with a cookie session.
-    pub async fn session(accounts: &Accounts, user: &UserRecord) -> CurrentUser {
-        let ttl = Duration::from_secs(60 * 60);
-        let cookie = accounts
-            .start_session(&user.logged_in(), ttl)
-            .await
-            .unwrap();
-        accounts.session_user(&cookie).await.unwrap().unwrap()
+    pub(crate) async fn create_new_user(&self, user: NewUser) -> Result<UserRecord, StoreError> {
+        self.inner.users.create(user).await
     }
 
-    /// As if they had used the link in the email.
-    pub async fn verify(accounts: &Accounts, user: &UserRecord) {
-        let change = UserChange::VerifyEmail {
-            address: user.email.clone().unwrap(),
-            at: SystemTime::now(),
-        };
-        assert!(accounts.inner.users.update(&user.id, change).await.unwrap());
+    /// Finds a user by ID, for example to show the members of a team.
+    pub async fn find_user_by_id(&self, user_id: &str) -> Result<Option<UserRecord>, AuthError> {
+        Ok(self.inner.users.find_by_id(user_id).await?)
     }
 
-    /// A stored user without the cost of hashing a password.
-    pub async fn stored_user(accounts: &Accounts) -> UserRecord {
-        user_with_role(accounts, "ana", Role::USER).await
-    }
-
-    /// Like [`stored_user`], with another name and role.
-    pub async fn user_with_role(accounts: &Accounts, name: &str, role: Role) -> UserRecord {
-        let user = NewUser {
-            username: Some(name.into()),
-            email: None,
-            email_verified_at: None,
-            password_hash: None,
-            role: role.as_str().into(),
-        };
-        accounts.inner.users.create(user).await.unwrap()
+    /// Finds a user by username or email.
+    pub async fn find_user(&self, name: &str) -> Result<Option<UserRecord>, AuthError> {
+        let name = validation::normalize(name);
+        // Usernames cannot contain an `@`.
+        Ok(if name.contains('@') {
+            self.inner.users.find_by_email(&name).await?
+        } else {
+            self.inner.users.find_by_username(&name).await?
+        })
     }
 }

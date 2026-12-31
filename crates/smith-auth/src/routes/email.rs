@@ -4,7 +4,7 @@ use actix_web::{HttpRequest, web};
 use serde::Deserialize;
 
 use super::answers::{Answer, done};
-use super::routes::{AuthRoutes, Routes};
+use super::setup::{AuthRoutes, Routes};
 use crate::{AuthError, CurrentUser};
 
 pub(super) fn routes(routes: &mut Routes<'_>) {

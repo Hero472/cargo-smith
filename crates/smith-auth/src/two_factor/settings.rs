@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use super::codes::{self, Code};
-use crate::accounts::limiter::{Key, Limiter};
 use crate::auth::encryption::Encryptor;
+use crate::common::limiter::{Key, Limiter};
 use crate::stores::{TwoFactor, TwoFactorStore};
 use crate::{Accounts, AuthError};
 

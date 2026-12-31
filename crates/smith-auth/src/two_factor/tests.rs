@@ -6,7 +6,7 @@ use futures_util::future::join_all;
 
 use super::Login;
 use super::codes::{code_at, current_step};
-use crate::accounts::identity::RECENT;
+use crate::accounts::passwords::identity::RECENT;
 use crate::accounts::test_utils::{
     EMAIL, Inbox, PASSWORD, accounts, builder, registration, session, user_with_role, verify,
     without_email,

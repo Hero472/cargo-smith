@@ -4,8 +4,8 @@ use std::time::SystemTime;
 
 use super::codes::{self, Code};
 use super::settings::wrong_code;
-use crate::accounts::acting_as::ActingAs;
-use crate::accounts::as_system::AsSystem;
+use crate::accounts::admin::acting_as::ActingAs;
+use crate::accounts::admin::as_system::AsSystem;
 use crate::stores::{TwoFactor, UserRecord};
 use crate::{Accounts, AuthError, CurrentUser, Message};
 

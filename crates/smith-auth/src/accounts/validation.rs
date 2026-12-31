@@ -1,7 +1,7 @@
 //! Rules for usernames, emails and passwords.
 
-use super::config::AccountsConfig;
 use crate::AuthError;
+use crate::accounts::setup::config::AccountsConfig;
 
 pub const MAX_USERNAME_CHARS: usize = 64;
 const MAX_EMAIL_CHARS: usize = 254;

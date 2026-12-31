@@ -1,7 +1,7 @@
 use actix_web::{HttpMessage, dev::ServiceRequest};
 
-use super::routes::{AuthRoutes, Logins};
-use crate::common::middleware::gate::{Gate, impl_gate_middleware};
+use super::setup::{AuthRoutes, Logins};
+use crate::middleware::gate::{Gate, impl_gate_middleware};
 use crate::{AuthError, CrossOriginProtection, CurrentUser, JwtMiddleware, SessionMiddleware};
 
 /// Middleware from [`AuthRoutes::login_required`].

@@ -1,8 +1,8 @@
 //! Changing a team and its members, by someone who may not be allowed to.
 
 use super::Member;
+use super::service::{NOT_FOUND, TeamSettings, check_name};
 use super::team_roles::Authority;
-use super::teams::{NOT_FOUND, TeamSettings, check_name};
 use crate::stores::{TeamChange, TeamMember};
 use crate::{Accounts, AuthError, CurrentUser, Permission, Role};
 

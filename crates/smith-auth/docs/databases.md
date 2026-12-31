@@ -89,7 +89,7 @@ What `smith-auth` needs from a database is in traits called stores. You only nee
 | `TwoFactorStore` | `with_two_factor` |
 
 Each is a list of small functions, such as "find a user by email". Start from the memory version, which is short:
-[`src/stores/memory.rs`](../src/stores/memory.rs). For SQL, see [`src/stores/sql`](../src/stores/sql).
+[`src/stores/memory`](../src/stores/memory). For SQL, see [`src/stores/sql`](../src/stores/sql).
 
 ```rust
 use smith_auth::{Session, SessionStore, StoreError, async_trait};

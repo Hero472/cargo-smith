@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::answers::{Answer, done};
-use super::routes::{AuthRoutes, Logins, Routes};
+use super::setup::{AuthRoutes, Logins, Routes};
 use crate::{AuthError, CurrentUser, Login, ProviderAnswer, ProviderOutcome, ProviderStart};
 
 pub(super) fn routes(routes: &mut Routes<'_>) {

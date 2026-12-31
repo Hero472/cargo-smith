@@ -5,7 +5,7 @@ use std::time::SystemTime;
 use super::login::start;
 use super::provider::ProviderSettings;
 use super::{ProviderKind, ProviderLogin, ProviderOutcome, ProviderStart, ProviderUser};
-use crate::accounts::open_login::ENDED;
+use crate::accounts::login::open_login::ENDED;
 use crate::stores::Identity;
 use crate::{Accounts, AuthError, CurrentUser, LoggedIn, Login, Message};
 
@@ -113,7 +113,7 @@ impl Accounts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts::identity::RECENT;
+    use crate::accounts::passwords::identity::RECENT;
     use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration, session, verify};
     use crate::providers::test_utils::{Browser, setup, setup_builder};
     use crate::{

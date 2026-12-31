@@ -5,7 +5,7 @@ use actix_web::http::StatusCode;
 use actix_web::{HttpResponse, ResponseError, web};
 use serde_json::{Value, json};
 
-use super::routes::{AuthRoutes, Logins};
+use super::setup::{AuthRoutes, Logins};
 use crate::{AuthError, LoggedIn, Login, UserRecord};
 
 pub(super) type Answer = Result<HttpResponse, AuthError>;

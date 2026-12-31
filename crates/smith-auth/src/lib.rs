@@ -54,6 +54,7 @@ mod accounts;
 mod auth;
 mod common;
 mod emails;
+mod middleware;
 mod providers;
 mod roles;
 mod routes;
@@ -62,38 +63,39 @@ mod teams;
 mod two_factor;
 
 // Accounts
-pub use accounts::acting_as::ActingAs;
-pub use accounts::as_system::AsSystem;
-pub use accounts::config::AccountsConfig;
-pub use accounts::cookie::SessionConfig;
+pub use accounts::admin::acting_as::ActingAs;
+pub use accounts::admin::as_system::AsSystem;
 pub use accounts::events::{Event, Events};
-pub use accounts::limiter::{LoginLimits, RequestLimits, client_ip, client_ip_behind};
-pub use accounts::logged_in::LoggedIn;
-pub use accounts::mailer::{Email, MailError, Mailer, Message};
-pub use accounts::registration::Registration;
-pub use accounts::times::Times;
-pub use accounts::token_data::TokenData;
-pub use accounts::user_data::UserData;
+pub use accounts::login::cookie::SessionConfig;
+pub use accounts::login::logged_in::LoggedIn;
+pub use accounts::login::token_data::TokenData;
+pub use accounts::messages::mailer::{Email, MailError, Mailer, Message};
+pub use accounts::registration::register::Registration;
+pub use accounts::registration::user_data::UserData;
+pub use accounts::setup::config::AccountsConfig;
+pub use accounts::setup::times::Times;
 pub use accounts::{Accounts, AccountsBuilder};
+pub use common::limiter::{LoginLimits, RequestLimits, client_ip, client_ip_behind};
 
 // Emails
+pub use emails::app_mailer::{AppMailer, Pages};
 pub use emails::builder::EmailBuilder;
 pub use emails::content::{EmailContent, EmailFile};
 pub use emails::defaults::{DefaultEmails, Emails, LoginDetails, Recipient};
 pub use emails::image::Image;
-pub use emails::mailer::{AppMailer, Pages};
-pub use emails::memory::{MemoryEmails, SentEmail};
+pub use emails::senders::SendEmail;
+pub use emails::senders::memory::{MemoryEmails, SentEmail};
 #[cfg(feature = "microsoft")]
-pub use emails::microsoft::{MicrosoftSender, MicrosoftSettings};
-pub use emails::send::{PrintEmails, SendEmail};
+pub use emails::senders::microsoft::{MicrosoftSender, MicrosoftSettings};
+pub use emails::senders::print::PrintEmails;
 #[cfg(feature = "smtp")]
-pub use emails::smtp::{SmtpSender, SmtpSettings};
+pub use emails::senders::smtp::{SmtpSender, SmtpSettings};
 pub use emails::theme::Theme;
 
 // Auth & JWT
-pub use auth::auth::{AuthService, TokenPair, generate_secret};
 pub use auth::claims::{Claims, TokenType};
 pub use auth::current_user::CurrentUser;
+pub use auth::service::{AuthService, TokenPair, generate_secret};
 
 // Stores
 pub use stores::{MemorySessions, MemoryTeams, MemoryUsers, MemoryVerifications};
@@ -108,10 +110,10 @@ pub use sqlx;
 pub use stores::SqlStore;
 
 // Middleware
-pub use common::middleware::cross_origin::CrossOriginProtection;
-pub use common::middleware::jwt::JwtMiddleware;
-pub use common::middleware::permission::RequirePermission;
-pub use common::middleware::session::SessionMiddleware;
+pub use middleware::cross_origin::CrossOriginProtection;
+pub use middleware::jwt::JwtMiddleware;
+pub use middleware::permission::RequirePermission;
+pub use middleware::session::SessionMiddleware;
 
 // Ready-made routes
 pub use routes::{AuthRoutes, LoginRequired};
