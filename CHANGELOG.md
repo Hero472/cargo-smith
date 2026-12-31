@@ -1,95 +1,34 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+All notable changes to `cargo-smith` will be documented in this file. Since 0.6.0, those of `smith-auth` are in
+[its own file](crates/smith-auth/CHANGES.md).
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.6.0] - Unreleased
 
-Uses `smith-auth` 0.2.2.
+Uses `smith-auth` 0.3.0. Apps get everything from it through `cargo-smith`, so also read
+[its changes](crates/smith-auth/CHANGES.md) since 0.1.0: real emails, renewed logins, and a new way to set up `Accounts`.
 
 ### Added
 
-- `AppMailer` in `smith-auth` writes and sends all emails. Every email about accounts has a default that you can change
-  with `Emails`, also for each language.
-- `EmailBuilder`: write emails of your own from blocks such as `.text()`, `.button()`, `.image()` and `.html()`, with
-  attached files, a reply address, another sender and an unsubscribe link. Each becomes HTML and text.
-- `Theme`: the logo, colors, font and footer of all emails.
-- `MemoryEmails`: keeps emails instead of sending them, for the tests of your app.
-- `SmtpSender` in `smith-auth`, with the feature `smtp`: sends your emails with Google or any service that has SMTP,
-  always encrypted. `MicrosoftSender`, with the feature `microsoft`: sends them from a Microsoft 365 work or school
-  account. Personal Outlook accounts cannot send. For other services, implement `SendEmail`.
 - Projects generated with `--auth` can send emails: fill in `SMTP_...` or `MICROSOFT_...` in `.env`. Change what
   they say and how they look in `src/features/auth/emails.rs`. The app warns at the start if it sends emails while
   `APP_URL` is still localhost. To switch in an older project, turn on the feature
   `smtp` or `microsoft` of `cargo-smith` and replace `ConsoleMailer` with an `AppMailer`, as in the
   [guide](crates/smith-auth/docs/emails.md).
-- An email at each new login, to verified addresses: `Message::NewLogin`. Turn it off with `login_emails: false`.
-- `SessionStore::extend`, for cookie logins that are renewed. Stores of your own need it for that.
-- `smith-auth` 0.2.2: `Event::LoggedOut` tells your app when logins end, for example to close a WebSocket. It does not
-  come when a login expires.
-- `smith-auth` 0.2.2: `AuthRoutes::behind_proxies` and `client_ip_behind`, for apps behind more than one proxy. With
-  `behind_proxy` they counted the inner proxy, so all users shared the same limits.
 
 ### Changed
 
-- **Breaking, after `smith-auth` 0.2.2:** `Accounts` is set up with a builder, which checks everything together.
-  `Accounts::new` and `Accounts::with_config` are gone, and the `with_...` functions are on `AccountsBuilder`:
-
-  ```rust
-  // Before
-  let accounts = Accounts::with_config(users, sessions, config)
-      .with_email(verifications, mailer)
-      .with_two_factor(store, "My App", key)?;
-  // After
-  let accounts = Accounts::builder(users, sessions)
-      .with_config(config) // only if you had one
-      .with_email(verifications, mailer)
-      .with_two_factor(store, "My App", key)
-      .build()?;
-  ```
-
-  A mistake is now always the error `AuthError::Setup`. Some used to panic, and others were `AuthError::Internal` or
-  `AuthError::TwoFactorNotConfigured`. If you match on every `AuthError`, add it.
-- **Breaking, after `smith-auth` 0.2.2:** `Accounts::change_username` takes the `CurrentUser` instead of an ID, and
-  returns `()`. To rename someone by their ID, call `accounts.as_system().change_username(id, name)`. That one checks no
-  login, and also allows reserved names.
-- **Breaking, after `smith-auth` 0.2.2:** everything is imported from the top, as in `use smith_auth::Accounts;`. The
-  longer paths, such as `smith_auth::accounts::config::AccountsConfig`, are gone. If you use one, remove the middle.
-  In `cargo-smith`, so is `common::roles`: use `cargo_smith::{Role, Permission}`.
-- **Breaking, after `smith-auth` 0.2.2:** `issue_tokens` and `start_session` take a `LoggedIn` instead of a
-  `UserRecord`, so nobody is logged in who was only looked up. `Login::Done`, `Login::into_user` and `finish_login` give
-  you one, so most apps compile as before. To log someone in without a password, such as right after `register`, call
-  `accounts.as_system().log_in(&user.id)`.
-- **Breaking, after `smith-auth` 0.2.2:** `Accounts::change_password` takes the `CurrentUser` instead of an ID, and
-  refuses logins that have ended, blocked users and stateless tokens. To set a password without the current one, there
-  is still `request_password_reset`.
-- Cookie logins are renewed when the user comes back, as JWT logins already were. They used to end after their time
-  even for people who use the app every day.
-- `MailError` tells whether trying again can help. Create it with `MailError::permanent("...")` or
-  `MailError::temporary("...")` instead of `MailError("...".into())`.
-- `Email` has the `user_id` too.
-- Logins end after 30 days without use, instead of 7. Change it with `refresh_ttl` or the `ttl` of `SessionConfig`.
-- Users are blocked while they are deleted. If that fails halfway they stay blocked, and `delete_user` can be called
-  again to do the rest.
+- **Breaking:** the changes in `smith-auth` 0.3.0. In a project generated with `--auth`, `service.rs` sets up `Accounts`
+  with `Accounts::builder(...)`, and `controller.rs` calls `change_password(&user, ...)`.
+- **Breaking:** `common::roles` is gone. Use `cargo_smith::{Role, Permission}`.
 
 ### Fixed
 
-- Changing or resetting a password ended the old logins only afterwards. If it stopped halfway, whoever knew the old
-  password stayed logged in.
-- `allowed_email_domains` without `with_email` let anyone register with a made up address of that domain. Such an app
-  does not start any more. Neither does one where `require_two_factor_for` names a role that does not exist, which
-  protected nobody.
-- `change_username` worked with the access token of a login that had ended, in routes of your own.
-- If a registration with Google or another provider stopped halfway, nobody could log in to the account. Now the next
-  login with the same verified email finishes it, after 5 minutes.
-- `smith-auth` 0.2.1: both crates turned on all default features of `actix-web`, also in apps that had turned them off.
-  Such an app accepted compressed requests again, and a tiny one can expand into a huge one. Now they only turn on
+- The crate turned on all default features of `actix-web`, also in apps that had turned them off. Now it only turns on
   `cookies`. If your app needs another feature, such as `macros`, turn it on in its own `Cargo.toml`.
-- `smith-auth` 0.2.2: many logins at once could use all processor cores, because nothing limited how many passwords were
-  checked together. Now it is half of the cores, and the others wait. Change it with `passwords_at_once` in
-  `AccountsConfig`.
 
 ## [0.5.0] - 2026-12-26
 

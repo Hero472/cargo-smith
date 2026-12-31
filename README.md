@@ -85,7 +85,8 @@ my-api/
 | [Tutorial](TUTORIAL.md) | Your first project, step by step |
 | [The library](DOCUMENTATION.md) | Responses, errors, validation, MongoDB and pagination |
 | [Users and login](crates/smith-auth/README.md#guides) | Guides for `smith-auth`: accounts, roles, teams, Google, two-factor login |
-| [Changelog](CHANGELOG.md) | What changed, and how to update |
+| [Changelog](CHANGELOG.md) | What changed in `cargo-smith`, and how to update |
+| [Changes in `smith-auth`](crates/smith-auth/CHANGES.md) | The same for `smith-auth` |
 
 ## Before going to production
 
@@ -128,7 +129,7 @@ Each crate has its own version, in its `Cargo.toml`. When publishing, release `s
 - [ ] PostgreSQL, SQLite and Turso in generated projects, which use MongoDB. In `smith-auth`, they work already
 - [ ] Routes for logins with Google and two-factor login in generated projects. In `smith-auth`, both work already
 
-See [CHANGELOG.md](CHANGELOG.md) for release history.
+See [CHANGELOG.md](CHANGELOG.md) for release history, and [CHANGES.md](crates/smith-auth/CHANGES.md) for `smith-auth`.
 
 ## License
 
