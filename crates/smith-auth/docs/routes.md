@@ -42,6 +42,7 @@ while developing, some browsers need `secure: false` in the `SessionConfig`.
 | Option | Use it when |
 |---|---|
 | `.behind_proxy()` | A reverse proxy such as nginx is in front. **Without it all users share the same limits**, and the log warns |
+| `.behind_proxies(2)` | Two are in front, such as Cloudflare and the proxy of your host |
 | `.allowed_origins(["https://app.example.com"])` | The website has another address than the API. It needs CORS too |
 | `.after_provider("/welcome")` | Users should come back to another page than `/` after Google |
 

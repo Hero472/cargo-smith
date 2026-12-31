@@ -5,7 +5,6 @@ use std::time::SystemTime;
 use super::events::Event;
 use super::mailer::Message;
 use super::{Accounts, validation};
-use crate::auth::password;
 use crate::stores::{NewUser, Purpose, StoreError, UserChange, UserRecord};
 use crate::{ActingAs, AsSystem, AuthError, AuthService, Role};
 
@@ -103,7 +102,7 @@ impl Accounts {
             return Err(REJECTED);
         }
 
-        let hash = password::hash_async(password).await?;
+        let hash = self.inner.passwords.hash(password).await?;
         if !self
             .email_sender()?
             .verifications

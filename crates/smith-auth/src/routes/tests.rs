@@ -724,6 +724,16 @@ async fn requests_are_counted_by_the_right_address() {
         client.headers = vec![header];
         assert_eq!(forgot(&mut client).await, status);
     }
+    // Two proxies: the last address is the same for everyone.
+    let (one, two) = (
+        ("X-Forwarded-For", "1.1.1.1, 9.9.9.9"),
+        ("X-Forwarded-For", "2.2.2.2, 9.9.9.9"),
+    );
+    let mut client = Client::new(&cookies(&everything(config()).0).behind_proxies(2));
+    for (header, status) in [(one, 204), (one, 204), (one, 429), (two, 204)] {
+        client.headers = vec![header];
+        assert_eq!(forgot(&mut client).await, status);
+    }
 }
 
 #[actix_web::test]

@@ -14,7 +14,7 @@ use super::times::Times;
 use super::token_data::{LoadJson, TokenData};
 use super::user_data::{JsonProfiles, UserData};
 use super::validation;
-use crate::auth::password;
+use crate::auth::password::Passwords;
 use crate::providers::ProviderSettings;
 use crate::roles::RoleSet;
 use crate::stores::{
@@ -52,6 +52,7 @@ pub(super) struct Inner {
     pub(super) sessions: Box<dyn SessionStore>,
     pub(super) config: AccountsConfig,
     pub(super) limiter: LoginLimiter,
+    pub(super) passwords: Passwords,
     requests: Limiter,
 }
 
@@ -74,6 +75,7 @@ impl Accounts {
                 users: Box::new(users),
                 sessions: Box::new(sessions),
                 limiter: LoginLimiter::new(config.login_limits),
+                passwords: Passwords::new(config.passwords_at_once),
                 requests: Limiter::new(config.request_limits.window),
                 config,
             }),
@@ -331,7 +333,7 @@ impl Accounts {
             username: valid.username,
             email: valid.email,
             email_verified_at: None,
-            password_hash: Some(password::hash_async(&valid.password).await?),
+            password_hash: Some(self.inner.passwords.hash(&valid.password).await?),
             role: role.as_str().to_string(),
         };
         self.inner.users.create(user).await.map_err(|e| match e {
@@ -414,7 +416,7 @@ impl Accounts {
 
         let user = self.find_user(&name).await?;
         let hash = user.as_ref().and_then(|user| user.password_hash.as_deref());
-        let matches = password::verify_async(password, hash).await?;
+        let matches = self.inner.passwords.verify(password, hash).await?;
         let user = user
             .filter(|_| matches)
             .filter(|user| !(verified_only && user.email_unverified()))
@@ -449,7 +451,7 @@ impl Accounts {
         let user = user.ok_or(AuthError::Unauthorized("user no longer exists"))?;
         self.check_own_password(&user, current).await?;
 
-        let hash = password::hash_async(new).await?;
+        let hash = self.inner.passwords.hash(new).await?;
         // Before too, so that no old login stays open if this stops halfway.
         self.logout_everywhere(user_id).await?;
         self.inner
@@ -477,7 +479,8 @@ impl Accounts {
         // Apart from logins, so strangers have no effect here.
         let attempts = format!("own password: {}", user.id);
         self.inner.limiter.attempt(&attempts, None)?;
-        if !password::verify_async(password, user.password_hash.as_deref()).await? {
+        let hash = user.password_hash.as_deref();
+        if !self.inner.passwords.verify(password, hash).await? {
             return Err(AuthError::Forbidden("wrong current password".into()));
         }
         self.inner.limiter.succeeded(&attempts, None);
@@ -530,6 +533,7 @@ impl Accounts {
     pub async fn logout(&self, user: &CurrentUser) -> Result<(), AuthError> {
         if let Some(id) = &user.session_id {
             self.inner.sessions.delete(id).await?;
+            self.tell_logged_out(&user.id, Some(id)).await;
         }
         Ok(())
     }
@@ -576,7 +580,9 @@ impl Accounts {
         if let Some(two_factor) = &self.two_factor {
             two_factor.store.delete_logins(user_id).await?;
         }
-        Ok(self.inner.sessions.delete_for_user(user_id).await?)
+        self.inner.sessions.delete_for_user(user_id).await?;
+        self.tell_logged_out(user_id, None).await;
+        Ok(())
     }
 }
 

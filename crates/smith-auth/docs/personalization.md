@@ -166,7 +166,11 @@ fn set_up(accounts: Accounts) -> Accounts {
 }
 ```
 
-There are also `PasswordChanged` and `Blocked`.
+There are also `PasswordChanged`, `Blocked` and `LoggedOut`.
+
+`LoggedOut` tells you to close what a user still has open, such as a WebSocket. It has the `user_id`, and the
+`session_id` if only one login ended. It comes after a logout, a password change, a block and more, sometimes twice.
+**It does not come when a login expires**, so look at that yourself for connections that stay open for days.
 
 - It has happened already, so you cannot prevent it here.
 - The user waits until you are done. Start slow work in a task of its own.

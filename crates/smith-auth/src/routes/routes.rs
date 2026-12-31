@@ -6,7 +6,7 @@ use actix_web::{HttpRequest, Route, web};
 
 use super::login_required::{Access, LoginRequired};
 use super::{account, answers, email, login, providers, two_factor};
-use crate::{Accounts, AuthService, CrossOriginProtection, SessionConfig, client_ip};
+use crate::{Accounts, AuthService, CrossOriginProtection, SessionConfig, client_ip_behind};
 
 /// Ready-made routes for everything that is turned on in [`Accounts`], with JSON answers.
 ///
@@ -39,7 +39,7 @@ pub struct AuthRoutes {
     pub(super) logins: Logins,
     pub(super) after_provider: String,
     allowed_origins: Vec<String>,
-    behind_proxy: bool,
+    proxies: usize,
 }
 
 /// How users stay logged in.
@@ -67,15 +67,22 @@ impl AuthRoutes {
             logins,
             after_provider: "/".to_string(),
             allowed_origins: Vec::new(),
-            behind_proxy: false,
+            proxies: 0,
         }
     }
 
     /// Reads the address of users from `X-Forwarded-For`, as in
-    /// [`client_ip`]. **Needed behind a reverse proxy**, or all
+    /// [`client_ip`](crate::client_ip). **Needed behind a reverse proxy**, or all
     /// users share the same limits. Leave it off without one.
-    pub fn behind_proxy(mut self) -> Self {
-        self.behind_proxy = true;
+    pub fn behind_proxy(self) -> Self {
+        self.behind_proxies(1)
+    }
+
+    /// Like [`behind_proxy`](Self::behind_proxy), behind more than one. For example 2 if
+    /// Cloudflare is in front of the proxy of your host. Count exactly, as
+    /// [`client_ip_behind`] explains.
+    pub fn behind_proxies(mut self, proxies: usize) -> Self {
+        self.proxies = proxies;
         self
     }
 
@@ -151,7 +158,7 @@ impl AuthRoutes {
     /// The address to count requests by.
     pub(super) fn ip(&self, req: &HttpRequest) -> Option<IpAddr> {
         static WARNING: Once = Once::new();
-        if !self.behind_proxy && req.headers().contains_key("X-Forwarded-For") {
+        if self.proxies == 0 && req.headers().contains_key("X-Forwarded-For") {
             WARNING.call_once(|| {
                 tracing::warn!(
                     "a request has the header X-Forwarded-For. If this app is behind a proxy, \
@@ -159,7 +166,7 @@ impl AuthRoutes {
                 );
             });
         }
-        client_ip(req, self.behind_proxy)
+        client_ip_behind(req, self.proxies)
     }
 }
 

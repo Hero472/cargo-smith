@@ -237,16 +237,35 @@ fn network(ip: IpAddr) -> IpAddr {
 /// Behind a reverse proxy every connection comes from the proxy. Set
 /// `behind_proxy` to read the address it adds at the end of `X-Forwarded-For`.
 /// Leave it off otherwise, since clients can send that header themselves.
+///
+/// Behind more than one proxy, use [`client_ip_behind`].
 pub fn client_ip(req: &HttpRequest, behind_proxy: bool) -> Option<IpAddr> {
-    if behind_proxy {
-        let header = req.headers().get_all("X-Forwarded-For").last()?;
-        let address = header.to_str().ok()?.rsplit(',').next()?.trim();
-        // Some proxies add the port.
-        let with_port = || address.parse().ok().map(|a: SocketAddr| a.ip());
-        address.parse().ok().or_else(with_port)
-    } else {
-        req.peer_addr().map(|addr| addr.ip())
+    client_ip_behind(req, usize::from(behind_proxy))
+}
+
+/// Like [`client_ip`], behind a number of proxies. For example 2 if Cloudflare is in front
+/// of the proxy of your host.
+///
+/// Each proxy adds the address that it was called from at the end of `X-Forwarded-For`, so
+/// the client is that many places from the end. What comes before, clients can make up.
+///
+/// **Count exactly.** With too few, all users share the address of a proxy. With too many, or
+/// if clients can reach an inner proxy directly, they can make up their address.
+pub fn client_ip_behind(req: &HttpRequest, proxies: usize) -> Option<IpAddr> {
+    if proxies == 0 {
+        return req.peer_addr().map(|addr| addr.ip());
     }
+    // Several headers count as one long one.
+    let headers = req.headers().get_all("X-Forwarded-For");
+    let addresses: Vec<&str> = headers
+        .flat_map(|header| header.to_str().unwrap_or_default().split(','))
+        .collect();
+    // With fewer addresses the request skipped a proxy, and the first one is of the client.
+    let client = addresses.len().saturating_sub(proxies);
+    let address = addresses.get(client)?.trim();
+    // Some proxies add the port.
+    let with_port = || address.parse().ok().map(|a: SocketAddr| a.ip());
+    address.parse().ok().or_else(with_port)
 }
 
 #[cfg(test)]
@@ -365,6 +384,33 @@ mod tests {
                 .insert_header(("X-Forwarded-For", header))
                 .to_http_request();
             assert_eq!(client_ip(&req, true), Some(expected.parse().unwrap()));
+        }
+    }
+
+    #[test]
+    fn counts_proxies_from_the_end() {
+        let find = |headers: &[&'static str], proxies| {
+            let mut req = TestRequest::default().peer_addr("10.0.0.1:99".parse().unwrap());
+            for header in headers {
+                req = req.append_header(("X-Forwarded-For", *header));
+            }
+            let found = client_ip_behind(&req.to_http_request(), proxies);
+            found.map(|ip| ip.to_string())
+        };
+        let forged = "6.6.6.6, 1.2.3.4, 10.0.0.2";
+        for (headers, proxies, expected) in [
+            (&[forged][..], 0, Some("10.0.0.1")),
+            (&[forged], 1, Some("10.0.0.2")),
+            (&[forged], 2, Some("1.2.3.4")),
+            // Each proxy may add a header of its own.
+            (&["6.6.6.6, 1.2.3.4", "10.0.0.2"], 2, Some("1.2.3.4")),
+            (&["6.6.6.6", "1.2.3.4", "10.0.0.2"], 2, Some("1.2.3.4")),
+            // One proxy was skipped
+            (&["1.2.3.4"], 2, Some("1.2.3.4")),
+            (&["nonsense, 10.0.0.2"], 2, None),
+            (&[], 2, None),
+        ] {
+            assert_eq!(find(headers, proxies).as_deref(), expected, "{headers:?}");
         }
     }
 }

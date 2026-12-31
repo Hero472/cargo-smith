@@ -20,7 +20,8 @@ yourself.
 - `register` always gives the role `user`. For another one, see [roles](roles.md).
 - **Pass the client's address** with `client_ip(&req, false)`. Failed logins are then limited per address.
   With `None`, anyone could lock a user out by failing on purpose.
-- Use `client_ip(&req, true)` behind a reverse proxy such as nginx, and only then.
+- Use `client_ip(&req, true)` behind a reverse proxy such as nginx, and only then. Behind two, such as Cloudflare and
+  the proxy of your host, use `client_ip_behind(&req, 2)`.
 
 ### The first administrator
 

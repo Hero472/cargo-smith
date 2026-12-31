@@ -2940,7 +2940,7 @@ dependencies = [
 
 [[package]]
 name = "smith-auth"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "actix-web",
  "aes-gcm",
@@ -2963,6 +2963,7 @@ dependencies = [
  "sha2",
  "sqlx",
  "thiserror",
+ "tokio",
  "tracing",
  "url",
  "uuid",

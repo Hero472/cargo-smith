@@ -4,7 +4,7 @@ description = "Users, JWT or session logins, roles and permissions for Actix Web
 readme = "README.md"
 keywords = ["actix", "auth", "jwt", "permissions", "middleware"]
 categories = ["authentication", "web-programming"]
-version = "0.2.1"
+version = "0.2.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -45,6 +45,7 @@ sha2 = "0.10.9"
 # 0.9 needs a newer Rust than this crate.
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio"], optional = true }
 thiserror.workspace = true
+tokio = { version = "1", default-features = false, features = ["sync"] }
 tracing.workspace = true
 url = "2.5.8"
 uuid = { version = "1.26.1", features = ["v7"] }

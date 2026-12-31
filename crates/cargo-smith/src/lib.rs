@@ -18,7 +18,8 @@ pub use smith_auth::{AuthService, Claims, CurrentUser, JwtMiddleware, TokenPair,
 // Accounts & Sessions
 pub use smith_auth::{Accounts, AccountsConfig, Login, LoginLimits, Registration};
 pub use smith_auth::{CrossOriginProtection, SessionConfig, SessionMiddleware, TokenData};
-pub use smith_auth::{Event, Events, RequestLimits, Times, UserData, UserRecord, client_ip};
+pub use smith_auth::{Event, Events, RequestLimits, Times, UserData, UserRecord};
+pub use smith_auth::{client_ip, client_ip_behind};
 
 // Logins with other providers
 #[cfg(feature = "oauth")]

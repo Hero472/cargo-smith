@@ -11,7 +11,6 @@ use super::mailer::Message;
 use super::messages::in_background;
 use super::{Accounts, validation};
 use crate::AuthError;
-use crate::auth::password;
 use crate::stores::{Purpose, UserChange, UserRecord};
 
 const REJECTED: AuthError = AuthError::Invalid("this link was used already, or is too old");
@@ -79,7 +78,7 @@ impl Accounts {
         let (link, user) = found.await?;
 
         // 2. Use it up, and change the password
-        let hash = password::hash_async(new).await?;
+        let hash = self.inner.passwords.hash(new).await?;
         if !verifications.take(&link.token_hash).await? {
             return Err(REJECTED);
         }

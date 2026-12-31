@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.6.0] - Unreleased
 
-Uses `smith-auth` 0.2.1.
+Uses `smith-auth` 0.2.2.
 
 ### Added
 
@@ -27,6 +27,10 @@ Uses `smith-auth` 0.2.1.
   [guide](crates/smith-auth/docs/emails.md).
 - An email at each new login, to verified addresses: `Message::NewLogin`. Turn it off with `login_emails: false`.
 - `SessionStore::extend`, for cookie logins that are renewed. Stores of your own need it for that.
+- `smith-auth` 0.2.2: `Event::LoggedOut` tells your app when logins end, for example to close a WebSocket. It does not
+  come when a login expires.
+- `smith-auth` 0.2.2: `AuthRoutes::behind_proxies` and `client_ip_behind`, for apps behind more than one proxy. With
+  `behind_proxy` they counted the inner proxy, so all users shared the same limits.
 
 ### Changed
 
@@ -48,6 +52,9 @@ Uses `smith-auth` 0.2.1.
 - `smith-auth` 0.2.1: both crates turned on all default features of `actix-web`, also in apps that had turned them off.
   Such an app accepted compressed requests again, and a tiny one can expand into a huge one. Now they only turn on
   `cookies`. If your app needs another feature, such as `macros`, turn it on in its own `Cargo.toml`.
+- `smith-auth` 0.2.2: many logins at once could use all processor cores, because nothing limited how many passwords were
+  checked together. Now it is half of the cores, and the others wait. Change it with `passwords_at_once` in
+  `AccountsConfig`.
 
 ## [0.5.0] - 2026-12-26
 

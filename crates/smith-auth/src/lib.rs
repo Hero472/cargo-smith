@@ -68,7 +68,7 @@ pub use accounts::as_system::AsSystem;
 pub use accounts::config::AccountsConfig;
 pub use accounts::cookie::SessionConfig;
 pub use accounts::events::{Event, Events};
-pub use accounts::limiter::{LoginLimits, RequestLimits, client_ip};
+pub use accounts::limiter::{LoginLimits, RequestLimits, client_ip, client_ip_behind};
 pub use accounts::mailer::{Email, MailError, Mailer, Message};
 pub use accounts::registration::Registration;
 pub use accounts::times::Times;

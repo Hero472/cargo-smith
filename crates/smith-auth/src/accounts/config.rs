@@ -1,3 +1,4 @@
+use std::thread;
 use std::time::Duration;
 
 use super::limiter::{LoginLimits, RequestLimits};
@@ -60,6 +61,13 @@ pub struct AccountsConfig {
     pub reserved_usernames: Vec<&'static str>,
     /// In characters.
     pub min_password_length: usize,
+    /// How many passwords are hashed or checked at once, over all requests. The others wait.
+    /// Codes sent by email count too.
+    ///
+    /// Each keeps a processor core busy for a fraction of a second, so without a limit many
+    /// logins at once would slow down everything else. At least 1. Half of the cores by
+    /// default.
+    pub passwords_at_once: usize,
     /// Whether administrators of the app are leaders of every [team](crate::Teams).
     /// Otherwise they can manage teams, but have to add themselves to see their data.
     pub admins_enter_teams: bool,
@@ -94,6 +102,7 @@ impl Default for AccountsConfig {
             max_username_length: MAX_USERNAME_CHARS,
             reserved_usernames: Vec::new(),
             min_password_length: 8,
+            passwords_at_once: half_of_the_cores(),
             admins_enter_teams: false,
             login_limits: LoginLimits::default(),
             request_limits: RequestLimits::default(),
@@ -103,6 +112,11 @@ impl Default for AccountsConfig {
             times: Times::default(),
         }
     }
+}
+
+fn half_of_the_cores() -> usize {
+    let cores = thread::available_parallelism().map_or(1, |cores| cores.get());
+    (cores / 2).max(1)
 }
 
 impl AccountsConfig {
@@ -116,6 +130,10 @@ impl AccountsConfig {
         assert!(
             1 <= min && min <= max && max <= MAX_USERNAME_CHARS,
             "usernames must have at least 1 and at most {MAX_USERNAME_CHARS} characters"
+        );
+        assert!(
+            self.passwords_at_once >= 1,
+            "passwords_at_once must be at least 1, or nobody could log in"
         );
         for domain in &self.allowed_email_domains {
             assert!(

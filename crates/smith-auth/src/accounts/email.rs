@@ -13,7 +13,7 @@ use super::limiter::Key;
 use super::mailer::Message;
 use super::messages::in_background;
 use super::{Accounts, validation};
-use crate::auth::password;
+use crate::auth::password::Passwords;
 use crate::stores::{Purpose, UserChange, UserRecord, Verification};
 use crate::{AuthError, AuthService, CurrentUser};
 
@@ -39,7 +39,7 @@ impl Accounts {
     pub async fn send_verification(&self, user_id: &str) -> Result<(), AuthError> {
         let user = self.inner.users.find_by_id(user_id).await?;
         let user = user.ok_or(AuthError::Unauthorized("user no longer exists"))?;
-        self.send_verification_to(&user, Code::generate().await?)
+        self.send_verification_to(&user, Code::generate(&self.inner.passwords).await?)
             .await
     }
 
@@ -63,7 +63,7 @@ impl Accounts {
         self.limit_requests(ip)?;
         let accounts = self.clone();
         in_background(async move {
-            let code = Code::generate().await?;
+            let code = Code::generate(&accounts.inner.passwords).await?;
             match accounts.inner.users.find_by_email(&email).await? {
                 Some(user) => accounts.send_verification_to(&user, code).await,
                 None => Ok(()),
@@ -162,7 +162,7 @@ impl Accounts {
         let allowed = verifications.count_attempt(token_hash, MAX_CODE_ATTEMPTS);
         let last = if allowed.await? { last } else { None };
         let code_hash = last.as_ref().and_then(|v| v.code_hash.as_deref());
-        let matches = password::verify_async(code.trim(), code_hash).await?;
+        let matches = self.inner.passwords.verify(code.trim(), code_hash).await?;
 
         last.filter(|_| matches).ok_or(REJECTED)
     }
@@ -170,7 +170,7 @@ impl Accounts {
     pub(super) fn verify_in_background(&self, user: UserRecord) {
         let accounts = self.clone();
         in_background(async move {
-            let code = Code::generate().await?;
+            let code = Code::generate(&accounts.inner.passwords).await?;
             accounts.send_verification_to(&user, code).await
         });
     }
@@ -183,7 +183,7 @@ impl Accounts {
     ) {
         let accounts = self.clone();
         in_background(async move {
-            let code = Code::generate().await?;
+            let code = Code::generate(&accounts.inner.passwords).await?;
             if let Err(err) = accounts.save_profile(&user, profile.as_ref()).await {
                 tracing::error!(error = %err, user_id = %user.id, "could not save a profile");
             }
@@ -198,7 +198,7 @@ impl Accounts {
         let accounts = self.clone();
         in_background(async move {
             // Not used, but a new user would get one.
-            Code::generate().await?;
+            Code::generate(&accounts.inner.passwords).await?;
             let sender = accounts.email_sender()?;
             let Some(user) = accounts.inner.users.find_by_email(&email).await? else {
                 return Ok(());
@@ -239,7 +239,8 @@ impl Accounts {
         // Counted per message, so failed logins by strangers have no effect here.
         let limiter = &self.inner.limiter;
         limiter.attempt(&verification.token_hash, ip)?;
-        if !password::verify_async(password, user.password_hash.as_deref()).await? {
+        let hash = user.password_hash.as_deref();
+        if !self.inner.passwords.verify(password, hash).await? {
             return Err(AuthError::Forbidden("wrong password".into()));
         }
         limiter.succeeded(&verification.token_hash, ip);
@@ -272,10 +273,10 @@ struct Code {
 }
 
 impl Code {
-    async fn generate() -> Result<Self, AuthError> {
+    async fn generate(passwords: &Passwords) -> Result<Self, AuthError> {
         let plain = random_digits();
         // There are few codes, so a fast hash could be reversed by trying them all.
-        let hash = password::hash_async(&plain).await?;
+        let hash = passwords.hash(&plain).await?;
         Ok(Self { plain, hash })
     }
 }

@@ -78,6 +78,7 @@ impl Accounts {
         }
         tracing::warn!(user_id = %user.id, "refresh token used twice, ending that login");
         sessions.delete(&id).await?;
+        self.tell_logged_out(&user.id, Some(&id)).await;
         Err(REJECTED)
     }
 }

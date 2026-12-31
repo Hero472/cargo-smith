@@ -616,6 +616,8 @@ impl Events for History {
         let line = match event {
             Event::Registered(user) => format!("registered {}", user.role),
             Event::LoggedIn(_) => "logged in".into(),
+            // It can come more than once.
+            Event::LoggedOut { .. } => return,
             Event::PasswordChanged(_) => "password".into(),
             Event::Blocked(user) => format!("blocked {}", user.blocked_reason.unwrap()),
             Event::Deleted(id) => format!("deleted {}", !id.is_empty()),
