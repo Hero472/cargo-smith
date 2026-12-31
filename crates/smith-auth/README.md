@@ -63,6 +63,7 @@ Every function is described on [docs.rs](https://docs.rs/smith-auth).
 | All of it as routes | `AuthRoutes::cookies(accounts, config)` or `AuthRoutes::tokens(accounts, jwt)` |
 | Register, log in | `accounts.register(registration, ip)`, `accounts.login(name, password, ip)` |
 | Stay logged in | `accounts.issue_tokens(&auth, &user)` or `accounts.start_session(&user, ttl)` |
+| Log in without a password | `accounts.as_system().log_in(&user.id)`, such as right after `register` |
 | Log out | `accounts.logout(&user)`, `accounts.logout_everywhere(&user.id)` |
 | Passwords | `accounts.change_password(...)`, `request_password_reset(...)`, `reset_password(...)` |
 | Is it really them? | `accounts.check_password(&user, password)`, before something important |

@@ -15,8 +15,7 @@ use crate::providers::ProviderKind::Google;
 use crate::providers::test_utils::{Browser, setup_builder};
 use crate::{
     Accounts, AccountsBuilder, AccountsConfig, AuthError, AuthService, CurrentUser,
-    MemoryTwoFactor, MemoryUsers, MemoryVerifications, Message, Permission, Role, UserRecord,
-    generate_secret,
+    MemoryTwoFactor, MemoryUsers, MemoryVerifications, Message, Permission, Role, generate_secret,
 };
 
 fn forbidden<T>(result: Result<T, AuthError>) -> bool {
@@ -527,9 +526,9 @@ async fn nothing_is_left_of_deleted_users() {
 #[actix_web::test]
 async fn old_logins_without_a_password_are_not_enough() {
     let accounts = two_factor().build().unwrap();
-    let user: UserRecord = {
+    let user = {
         let login = Browser::log_in(&accounts, Google, "1:ana@example.com").await;
-        login.unwrap().login.into_user().unwrap()
+        login.unwrap().login.into_user().unwrap().into_record()
     };
     let mut ana = session(&accounts, &user).await;
     let old = crate::Session {

@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::answers::{Answer, done};
 use super::routes::{AuthRoutes, Logins, Routes};
-use crate::{AuthError, CurrentUser, Registration};
+use crate::{AuthError, CurrentUser, LoggedIn, Registration};
 
 pub(super) fn routes(routes: &mut Routes<'_>) {
     if routes.auth.accounts.registration_open() {
@@ -30,7 +30,7 @@ async fn register(
     let user = accounts.register(form.into_inner(), auth.ip(&req)).await?;
     match user {
         Some(user) if !(accounts.verified_email_required() && user.email_unverified()) => {
-            auth.log_in(&user, StatusCode::CREATED).await
+            auth.log_in(&LoggedIn::new(user), StatusCode::CREATED).await
         }
         // The same answer if the email was taken.
         _ => Ok(HttpResponse::Ok().json(json!({ "status": "check_your_email" }))),

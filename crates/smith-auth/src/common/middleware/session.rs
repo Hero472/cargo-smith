@@ -85,7 +85,10 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        let new = accounts.start_session(&user, config.ttl).await.unwrap();
+        let new = accounts
+            .start_session(&user.logged_in(), config.ttl)
+            .await
+            .unwrap();
         assert!(cookies("/me", &new).await.is_empty());
 
         // As if they had logged in two days ago
@@ -112,7 +115,10 @@ mod tests {
         let accounts = accounts();
         let user = stored_user(&accounts).await;
         let config = SessionConfig::default();
-        let token = accounts.start_session(&user, config.ttl).await.unwrap();
+        let token = accounts
+            .start_session(&user.logged_in(), config.ttl)
+            .await
+            .unwrap();
 
         let app = actix_web::test::init_service(
             App::new().service(

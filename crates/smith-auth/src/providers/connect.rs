@@ -6,7 +6,7 @@ use super::login::start;
 use super::provider::ProviderSettings;
 use super::{ProviderKind, ProviderLogin, ProviderOutcome, ProviderStart, ProviderUser};
 use crate::stores::Identity;
-use crate::{Accounts, AuthError, CurrentUser, Login, Message};
+use crate::{Accounts, AuthError, CurrentUser, LoggedIn, Login, Message};
 
 const ENDED: AuthError = AuthError::Unauthorized("this login has ended");
 
@@ -105,7 +105,7 @@ impl Accounts {
         }
         Ok(ProviderLogin {
             // They were logged in already, with a code if they need one.
-            login: Login::Done(user),
+            login: Login::Done(LoggedIn::new(user)),
             outcome: ProviderOutcome::Connected,
         })
     }
@@ -132,7 +132,7 @@ mod tests {
     }
 
     fn user_of(done: ProviderLogin) -> UserRecord {
-        done.login.into_user().unwrap()
+        done.login.into_user().unwrap().into_record()
     }
 
     /// Ana has a password and is logged in.
@@ -290,7 +290,10 @@ mod tests {
             accounts.start_connecting(GitHub, &stateless, None).await
         ));
         let auth = AuthService::new(generate_secret()).unwrap();
-        let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+        let tokens = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
         let claims = auth.verify_access_token(&tokens.access_token).unwrap();
         assert!(
             accounts

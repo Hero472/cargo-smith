@@ -636,14 +636,20 @@ mod tests {
 
         for verified in [None, Some(hours_ago(0))] {
             user.email_verified_at = verified;
-            accounts.start_session(&user, ttl).await.unwrap();
+            accounts
+                .start_session(&user.logged_in(), ttl)
+                .await
+                .unwrap();
         }
         rt::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(inbox.count(), 0);
 
         user.email_verified_at = Some(hours_ago(1));
         for _ in 0..8 {
-            accounts.start_session(&user, ttl).await.unwrap();
+            accounts
+                .start_session(&user.logged_in(), ttl)
+                .await
+                .unwrap();
         }
         let message = inbox.wait_for(5).await.message;
         assert!(matches!(message, Message::NewLogin(_)));
@@ -660,7 +666,10 @@ mod tests {
             .with_email(MemoryVerifications::default(), inbox.clone())
             .build()
             .unwrap();
-        accounts.start_session(&user, ttl).await.unwrap();
+        accounts
+            .start_session(&user.logged_in(), ttl)
+            .await
+            .unwrap();
         rt::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(inbox.count(), 0);
     }

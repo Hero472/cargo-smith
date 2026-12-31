@@ -643,7 +643,10 @@ mod tests {
             let email = format!("{name}@example.com");
             let user = accounts.login(&email, PASSWORD, None).await;
             let user = user.unwrap().into_user().unwrap();
-            let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+            let tokens = accounts
+                .issue_tokens(&auth, &user.logged_in())
+                .await
+                .unwrap();
             let claims = auth.verify_access_token(&tokens.access_token).unwrap();
             assert!(CurrentUser::from(claims).username.is_none());
         }
@@ -704,7 +707,10 @@ mod tests {
         let auth = AuthService::new(generate_secret()).unwrap();
         let user = stored_user(&accounts).await;
         let login = async || {
-            let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+            let tokens = accounts
+                .issue_tokens(&auth, &user.logged_in())
+                .await
+                .unwrap();
             CurrentUser::from(auth.verify_access_token(&tokens.access_token).unwrap())
         };
         let system = accounts.as_system();
@@ -752,8 +758,14 @@ mod tests {
         let user = accounts.register(registration("ana", PASSWORD), None).await;
         let user = user.unwrap().unwrap();
         let ttl = Duration::from_secs(60);
-        let cookie = accounts.start_session(&user, ttl).await.unwrap();
-        let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+        let cookie = accounts
+            .start_session(&user.logged_in(), ttl)
+            .await
+            .unwrap();
+        let tokens = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
 
         assert!(
             accounts
@@ -775,9 +787,15 @@ mod tests {
             Err(AuthError::Unauthorized(_))
         ));
         // Not even logins that were created at the same moment work.
-        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        let cookie = accounts
+            .start_session(&user.logged_in(), ttl)
+            .await
+            .unwrap();
         assert!(accounts.session_user(&cookie).await.unwrap().is_none());
-        let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+        let tokens = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
         assert!(matches!(
             accounts.refresh_tokens(&auth, &tokens.refresh_token).await,
             Err(AuthError::Blocked)
@@ -817,7 +835,10 @@ mod tests {
         let accounts = accounts();
         let user = stored_user(&accounts).await;
         let ttl = Duration::from_secs(60);
-        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        let cookie = accounts
+            .start_session(&user.logged_in(), ttl)
+            .await
+            .unwrap();
         assert!(accounts.as_system().delete_user(&user.id).await.unwrap());
         assert!(accounts.session_user(&cookie).await.unwrap().is_none());
         assert!(accounts.find_user("ana").await.unwrap().is_none());
@@ -835,7 +856,10 @@ mod tests {
         let system = accounts.as_system();
 
         // Changing the password
-        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        let cookie = accounts
+            .start_session(&user.logged_in(), ttl)
+            .await
+            .unwrap();
         users.broken.store(true, Ordering::Relaxed);
         let change = accounts.change_password(&user.id, PASSWORD, "battery staple");
         assert!(change.await.is_err());
@@ -906,7 +930,7 @@ mod tests {
         let user = accounts.register(registration("ana", PASSWORD), None).await;
         let user = user.unwrap().unwrap();
         let token = accounts
-            .start_session(&user, Duration::from_secs(60))
+            .start_session(&user.logged_in(), Duration::from_secs(60))
             .await
             .unwrap();
         let change = async |current, new| accounts.change_password(&user.id, current, new).await;

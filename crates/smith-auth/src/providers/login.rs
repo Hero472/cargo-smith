@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use super::provider::{ProviderSettings, is_https};
 use super::{LoginRequest, Provider, ProviderKind, ProviderUser};
 use crate::stores::{Identity, LoginAttempt, NewUser, StoreError, UserRecord};
-use crate::{Accounts, AuthError, AuthService, Event, Login, Role, generate_secret};
+use crate::{Accounts, AuthError, AuthService, Event, LoggedIn, Login, Role, generate_secret};
 
 const MAX_ID_BYTES: usize = 255;
 /// A registration that is not finished after this will never be.
@@ -171,7 +171,7 @@ impl Accounts {
         if matches!(connected, Ok(true)) {
             self.tell(Event::Registered(user.clone())).await;
             return Ok(ProviderLogin {
-                login: Login::Done(user),
+                login: Login::Done(LoggedIn::new(user)),
                 outcome: ProviderOutcome::Registered,
             });
         }
@@ -329,7 +329,7 @@ mod tests {
         let first = Browser::log_in(&accounts, Google, "1:ana@example.com").await;
         let first = first.unwrap();
         assert_eq!(first.outcome, ProviderOutcome::Registered);
-        let user = first.login.into_user().unwrap();
+        let user = first.login.into_user().unwrap().into_record();
         assert_eq!(user.email.as_deref(), Some("ana@example.com"));
         assert!(user.email_verified_at.is_some() && user.password_hash.is_none());
         assert_eq!((user.username, &*user.role), (None, "user"));
@@ -504,7 +504,7 @@ mod tests {
         let logins = (0..10).map(|_| Browser::log_in(&accounts, Google, "1:"));
         let mut ids = Vec::new();
         for login in futures_util::future::join_all(logins).await {
-            ids.push(login.unwrap().login.into_user().unwrap().id);
+            ids.push(login.unwrap().login.into_user().unwrap().id.clone());
         }
         ids.dedup();
         assert_eq!(ids.len(), 1);

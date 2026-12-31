@@ -67,8 +67,8 @@ async fn change_password(
     let (current, new) = (&form.current_password, &form.new_password);
     let changed = auth.accounts.change_password(&user.id, current, new);
     changed.await?;
-    auth.log_in(&find(&auth, &user).await?, StatusCode::OK)
-        .await
+    let user = auth.accounts.as_system().log_in(&user.id).await?;
+    auth.log_in(&user, StatusCode::OK).await
 }
 
 async fn find(auth: &AuthRoutes, user: &CurrentUser) -> Result<UserRecord, AuthError> {

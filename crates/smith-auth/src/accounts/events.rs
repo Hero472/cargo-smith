@@ -143,7 +143,10 @@ mod tests {
         let ttl = Duration::from_secs(60);
 
         // One login
-        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        let cookie = accounts
+            .start_session(&user.logged_in(), ttl)
+            .await
+            .unwrap();
         let current = accounts.session_user(&cookie).await.unwrap().unwrap();
         assert!(ended.take().is_empty());
         accounts.logout(&current).await.unwrap();
@@ -153,7 +156,10 @@ mod tests {
 
         // A refresh token that was stolen
         let auth = AuthService::new(generate_secret()).unwrap();
-        let first = accounts.issue_tokens(&auth, &user).await.unwrap();
+        let first = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
         let second = accounts.refresh_tokens(&auth, &first.refresh_token).await;
         let second = second.unwrap().refresh_token;
         accounts.refresh_tokens(&auth, &second).await.unwrap();

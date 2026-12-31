@@ -198,7 +198,10 @@ mod tests {
     async fn resets_once_and_ends_logins() {
         let (accounts, inbox, user) = setup().await;
         let ttl = Duration::from_secs(60);
-        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        let cookie = accounts
+            .start_session(&user.logged_in(), ttl)
+            .await
+            .unwrap();
         // Locked out by failed logins, with both names.
         for name in ["ana", "ana", EMAIL, EMAIL] {
             assert!(accounts.login(name, "wrong", None).await.is_err());
@@ -230,7 +233,10 @@ mod tests {
         let ana = registration("ana", PASSWORD);
         let user = accounts.as_system().create_user(ana, Role::USER).await;
         let ttl = Duration::from_secs(60);
-        let cookie = accounts.start_session(&user.unwrap(), ttl).await.unwrap();
+        let cookie = accounts
+            .start_session(&user.unwrap().logged_in(), ttl)
+            .await
+            .unwrap();
 
         let token = request(&accounts, &inbox, 1).await;
         users.broken.store(true, Ordering::Relaxed);

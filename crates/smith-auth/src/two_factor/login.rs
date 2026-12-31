@@ -4,7 +4,7 @@ use std::net::IpAddr;
 use std::time::SystemTime;
 
 use crate::stores::{PendingLogin, UserRecord};
-use crate::{Accounts, AuthError, AuthService, generate_secret};
+use crate::{Accounts, AuthError, AuthService, LoggedIn, generate_secret};
 
 const EXPIRED: AuthError = AuthError::Unauthorized("this login expired, log in again");
 
@@ -24,7 +24,7 @@ const EXPIRED: AuthError = AuthError::Unauthorized("this login expired, log in a
 /// Not printable with `{:?}`, because it contains secrets.
 #[must_use = "the user may still have to type a code"]
 pub enum Login {
-    Done(UserRecord),
+    Done(LoggedIn),
     /// The user turned on two-factor login, and is **not logged in yet**. Send the token to
     /// them, and pass it to [`finish_login`](Accounts::finish_login) with their code. It
     /// works for 5 minutes and for nothing else.
@@ -32,11 +32,11 @@ pub enum Login {
 }
 
 impl Login {
-    /// The user, for apps without [`with_two_factor`](crate::AccountsBuilder::with_two_factor).
+    /// The user who logged in, for apps without [`with_two_factor`](crate::AccountsBuilder::with_two_factor).
     ///
     /// # Errors
     /// [`AuthError::Forbidden`] if a code is needed. Nobody gets in without it.
-    pub fn into_user(self) -> Result<UserRecord, AuthError> {
+    pub fn into_user(self) -> Result<LoggedIn, AuthError> {
         match self {
             Self::Done(user) => Ok(user),
             Self::CodeNeeded(_) => Err(AuthError::Forbidden("a code is needed too".into())),
@@ -64,7 +64,7 @@ impl Accounts {
         token: &str,
         code: &str,
         ip: Option<IpAddr>,
-    ) -> Result<UserRecord, AuthError> {
+    ) -> Result<LoggedIn, AuthError> {
         let settings = self.two_factor_settings()?;
         let token_hash = AuthService::hash(token);
 
@@ -89,16 +89,16 @@ impl Accounts {
         if user.is_blocked() {
             return Err(AuthError::Blocked);
         }
-        Ok(user)
+        Ok(LoggedIn::new(user))
     }
 
     /// The last step of every kind of login: asks for a code if the user wants that.
     pub(crate) async fn ask_for_code(&self, user: UserRecord) -> Result<Login, AuthError> {
         let Some(settings) = &self.two_factor else {
-            return Ok(Login::Done(user));
+            return Ok(Login::Done(LoggedIn::new(user)));
         };
         if settings.enabled(&user.id).await?.is_none() {
-            return Ok(Login::Done(user));
+            return Ok(Login::Done(LoggedIn::new(user)));
         }
         let token = generate_secret();
         let login = PendingLogin {

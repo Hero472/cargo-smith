@@ -529,7 +529,7 @@ mod sql {
         };
         let user = app.finish_login(&token, &codes[0], None).await.unwrap();
         let auth = AuthService::new(generate_secret()).unwrap();
-        let tokens = app.issue_tokens(&auth, &user).await.unwrap();
+        let tokens = app.issue_tokens(&auth, &user.logged_in()).await.unwrap();
         let refreshed = app.refresh_tokens(&auth, &tokens.refresh_token).await;
         assert!(refreshed.is_ok());
         app.logout_everywhere(&user.id).await.unwrap();

@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Value, json};
 
 use super::Accounts;
+use super::logged_in::LoggedIn;
 use crate::stores::{Session, UserRecord};
 use crate::{AuthError, AuthService, CurrentUser, generate_secret};
 
@@ -13,11 +14,7 @@ impl Accounts {
     ///
     /// `ttl` is usually the one of your [`SessionConfig`](crate::SessionConfig). A shorter one
     /// is not renewed when the user comes back.
-    pub async fn start_session(
-        &self,
-        user: &UserRecord,
-        ttl: Duration,
-    ) -> Result<String, AuthError> {
+    pub async fn start_session(&self, user: &LoggedIn, ttl: Duration) -> Result<String, AuthError> {
         // Otherwise the login would seem to work, and every request after it fail.
         self.load_token_data(user).await?;
         let token = generate_secret();
@@ -151,11 +148,17 @@ mod tests {
     async fn sessions_expire_and_are_stored_hashed() {
         let accounts = accounts();
         let user = stored_user(&accounts).await;
-        let expired = accounts.start_session(&user, Duration::ZERO).await.unwrap();
+        let expired = accounts
+            .start_session(&user.logged_in(), Duration::ZERO)
+            .await
+            .unwrap();
         assert!(accounts.session_user(&expired).await.unwrap().is_none());
 
         let ttl = Duration::from_secs(60);
-        let token = accounts.start_session(&user, ttl).await.unwrap();
+        let token = accounts
+            .start_session(&user.logged_in(), ttl)
+            .await
+            .unwrap();
         let current = accounts.session_user(&token).await.unwrap().unwrap();
         assert_eq!(current.username.as_deref(), Some("ana"));
         let id = current.session_id.unwrap();

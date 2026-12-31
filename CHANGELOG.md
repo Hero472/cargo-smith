@@ -58,6 +58,10 @@ Uses `smith-auth` 0.2.2.
 - **Breaking, after `smith-auth` 0.2.2:** everything is imported from the top, as in `use smith_auth::Accounts;`. The
   longer paths, such as `smith_auth::accounts::config::AccountsConfig`, are gone. If you use one, remove the middle.
   In `cargo-smith`, so is `common::roles`: use `cargo_smith::{Role, Permission}`.
+- **Breaking, after `smith-auth` 0.2.2:** `issue_tokens` and `start_session` take a `LoggedIn` instead of a
+  `UserRecord`, so nobody is logged in who was only looked up. `Login::Done`, `Login::into_user` and `finish_login` give
+  you one, so most apps compile as before. To log someone in without a password, such as right after `register`, call
+  `accounts.as_system().log_in(&user.id)`.
 - Cookie logins are renewed when the user comes back, as JWT logins already were. They used to end after their time
   even for people who use the app every day.
 - `MailError` tells whether trying again can help. Create it with `MailError::permanent("...")` or

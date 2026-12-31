@@ -3,8 +3,9 @@
 use std::time::{Duration, SystemTime};
 
 use super::Accounts;
+use super::logged_in::LoggedIn;
 use super::token_data::warn_if_large;
-use crate::stores::{Session, UserRecord};
+use crate::stores::Session;
 use crate::{AuthError, AuthService, TokenPair, generate_secret};
 
 /// How long the previous refresh token still works after a refresh.
@@ -16,7 +17,7 @@ impl Accounts {
     pub async fn issue_tokens(
         &self,
         auth: &AuthService,
-        user: &UserRecord,
+        user: &LoggedIn,
     ) -> Result<TokenPair, AuthError> {
         let session = Session {
             id: generate_secret(),
@@ -107,8 +108,14 @@ mod tests {
         let user = stored_user(&accounts).await;
         let refresh = async |token: &str| accounts.refresh_tokens(&auth, token).await;
 
-        let stolen = accounts.issue_tokens(&auth, &user).await.unwrap();
-        let other_device = accounts.issue_tokens(&auth, &user).await.unwrap();
+        let stolen = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
+        let other_device = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
         let second = refresh(&stolen.refresh_token).await.unwrap();
         let third = refresh(&second.refresh_token).await.unwrap();
         assert!(refresh(&stolen.refresh_token).await.is_err());
@@ -128,7 +135,10 @@ mod tests {
         let refresh = async |token: &str| accounts.refresh_tokens(&auth, token).await;
         let refresh_id = |token: &str| auth.verify_refresh_token(token).unwrap().jti;
 
-        let first = accounts.issue_tokens(&auth, &user).await.unwrap();
+        let first = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
         let lost = refresh(&first.refresh_token).await.unwrap();
         let retried = refresh(&first.refresh_token).await.unwrap();
         // The same refresh token again, not a second one.
@@ -151,8 +161,14 @@ mod tests {
     async fn logout_ends_one_or_all_logins() {
         let (accounts, auth) = (accounts(), jwt());
         let user = stored_user(&accounts).await;
-        let one = accounts.issue_tokens(&auth, &user).await.unwrap();
-        let two = accounts.issue_tokens(&auth, &user).await.unwrap();
+        let one = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
+        let two = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
 
         let claims = auth.verify_access_token(&one.access_token).unwrap();
         accounts.logout(&claims.into()).await.unwrap();

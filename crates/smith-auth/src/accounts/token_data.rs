@@ -164,7 +164,10 @@ mod tests {
         let user = stored_user(&accounts).await;
         let current = |token: &str| CurrentUser::from(auth.verify_access_token(token).unwrap());
 
-        let first = accounts.issue_tokens(&auth, &user).await.unwrap();
+        let first = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
         let ana = current(&first.access_token);
         assert_eq!((count(&ana), count(&ana)), (1, 1));
         // It cannot replace what the crate puts into tokens.
@@ -182,7 +185,12 @@ mod tests {
             let failed = accounts.refresh_tokens(&auth, &second.refresh_token).await;
             assert!(matches!(failed, Err(AuthError::Forbidden(_))));
         }
-        assert!(accounts.issue_tokens(&auth, &user).await.is_err());
+        assert!(
+            accounts
+                .issue_tokens(&auth, &user.logged_in())
+                .await
+                .is_err()
+        );
         counter.store(7, Ordering::SeqCst);
         let third = accounts.refresh_tokens(&auth, &second.refresh_token).await;
         assert_eq!(count(&current(&third.unwrap().access_token)), 7);
@@ -193,7 +201,10 @@ mod tests {
         let (accounts, counter) = counting();
         let user = stored_user(&accounts).await;
         let ttl = Duration::from_secs(60);
-        let cookie = accounts.start_session(&user, ttl).await.unwrap();
+        let cookie = accounts
+            .start_session(&user.logged_in(), ttl)
+            .await
+            .unwrap();
         for value in [5, 9] {
             counter.store(value, Ordering::SeqCst);
             let current = accounts.session_user(&cookie).await.unwrap().unwrap();
@@ -201,7 +212,12 @@ mod tests {
         }
         counter.store(0, Ordering::SeqCst);
         assert!(accounts.session_user(&cookie).await.is_err());
-        assert!(accounts.start_session(&user, ttl).await.is_err());
+        assert!(
+            accounts
+                .start_session(&user.logged_in(), ttl)
+                .await
+                .is_err()
+        );
     }
 
     #[actix_web::test]
@@ -209,7 +225,10 @@ mod tests {
         let accounts = accounts();
         let auth = AuthService::new(generate_secret()).unwrap();
         let user = stored_user(&accounts).await;
-        let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+        let tokens = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
         let claims = auth.verify_access_token(&tokens.access_token).unwrap();
         assert!(matches!(
             CurrentUser::from(claims).read_data::<Visits>(),

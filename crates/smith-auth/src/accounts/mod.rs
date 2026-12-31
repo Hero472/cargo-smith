@@ -12,6 +12,7 @@ pub mod events;
 pub(crate) mod identity;
 mod invitations;
 pub mod limiter;
+pub mod logged_in;
 pub mod mailer;
 mod messages;
 mod password_reset;
@@ -181,7 +182,10 @@ pub(crate) mod test_utils {
     /// Logs a user in with a cookie session.
     pub async fn session(accounts: &Accounts, user: &UserRecord) -> CurrentUser {
         let ttl = Duration::from_secs(60 * 60);
-        let cookie = accounts.start_session(user, ttl).await.unwrap();
+        let cookie = accounts
+            .start_session(&user.logged_in(), ttl)
+            .await
+            .unwrap();
         accounts.session_user(&cookie).await.unwrap().unwrap()
     }
 

@@ -6,7 +6,7 @@ use actix_web::{HttpResponse, ResponseError, web};
 use serde_json::{Value, json};
 
 use super::routes::{AuthRoutes, Logins};
-use crate::{AuthError, Login, UserRecord};
+use crate::{AuthError, LoggedIn, Login, UserRecord};
 
 pub(super) type Answer = Result<HttpResponse, AuthError>;
 
@@ -34,8 +34,7 @@ impl AuthRoutes {
         }
     }
 
-    /// Only for users who have shown who they are.
-    pub(super) async fn log_in(&self, user: &UserRecord, status: StatusCode) -> Answer {
+    pub(super) async fn log_in(&self, user: &LoggedIn, status: StatusCode) -> Answer {
         let mut body = json!({ "status": "logged_in", "user": self.describe(user).await? });
         let mut response = HttpResponse::build(status);
         match &self.logins {

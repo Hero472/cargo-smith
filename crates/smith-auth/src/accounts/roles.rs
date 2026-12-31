@@ -190,7 +190,10 @@ mod tests {
         let user = user_with_role(&accounts, "ana", Role::USER).await;
         let current = |token: &str| CurrentUser::from(auth.verify_access_token(token).unwrap());
 
-        let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+        let tokens = accounts
+            .issue_tokens(&auth, &user.logged_in())
+            .await
+            .unwrap();
         assert!(!current(&tokens.access_token).can(EDIT));
         assert!(
             accounts
@@ -230,7 +233,10 @@ mod tests {
         let auth = AuthService::new(generate_secret()).unwrap();
         let user = user_with_role(&accounts, "ana", EDITOR).await;
         let login = async || {
-            let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+            let tokens = accounts
+                .issue_tokens(&auth, &user.logged_in())
+                .await
+                .unwrap();
             CurrentUser::from(auth.verify_access_token(&tokens.access_token).unwrap())
         };
         let now = async |ana: &CurrentUser| accounts.require_now(ana, EDIT).await;

@@ -259,7 +259,10 @@ mod tests {
         let user = find("user").await.id;
         let auth = AuthService::new(generate_secret()).unwrap();
         let admin = accounts.find_user("admin").await.unwrap().unwrap();
-        let tokens = accounts.issue_tokens(&auth, &admin).await.unwrap();
+        let tokens = accounts
+            .issue_tokens(&auth, &admin.logged_in())
+            .await
+            .unwrap();
         let admin = CurrentUser::from(auth.verify_access_token(&tokens.access_token).unwrap());
 
         let acting = accounts.acting_as(&admin);

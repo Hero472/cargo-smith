@@ -12,9 +12,9 @@ use qrcode::QrCode;
 use qrcode::render::svg;
 use serde::Deserialize;
 use smith_auth::{
-    Accounts, AuthError, CrossOriginProtection, CurrentUser, Login, MemorySessions,
-    MemoryTwoFactor, MemoryUsers, Registration, SessionConfig, SessionMiddleware, UserRecord,
-    client_ip, generate_secret,
+    Accounts, AuthError, CrossOriginProtection, CurrentUser, LoggedIn, Login, MemorySessions,
+    MemoryTwoFactor, MemoryUsers, Registration, SessionConfig, SessionMiddleware, client_ip,
+    generate_secret,
 };
 
 type Answer = Result<HttpResponse, AuthError>;
@@ -95,7 +95,7 @@ async fn code(
     }
 }
 
-async fn log_in(accounts: &Accounts, sessions: &SessionConfig, user: &UserRecord) -> Answer {
+async fn log_in(accounts: &Accounts, sessions: &SessionConfig, user: &LoggedIn) -> Answer {
     let session = accounts.start_session(user, sessions.ttl).await?;
     Ok(HttpResponse::SeeOther()
         .insert_header(("Location", "/me"))
