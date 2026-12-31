@@ -1,9 +1,7 @@
 //! Giving roles to users, and keeping at least one super admin.
 
-use std::time::SystemTime;
-
 use super::Accounts;
-use crate::stores::{Session, UserChange, UserRecord};
+use crate::stores::{UserChange, UserRecord};
 use crate::{AuthError, CurrentUser, Permission, Role};
 
 impl Accounts {
@@ -68,30 +66,6 @@ impl Accounts {
             return Err(AuthError::TwoFactorNeeded);
         }
         Ok(user.role)
-    }
-
-    /// The user in the database and their login, if it is still open and they are not
-    /// blocked. Stateless tokens have none.
-    pub(crate) async fn current_login(
-        &self,
-        user: &CurrentUser,
-    ) -> Result<(UserRecord, Option<Session>), AuthError> {
-        const ENDED: AuthError = AuthError::Unauthorized("this login has ended");
-
-        let mut session = None;
-        if let Some(id) = &user.session_id {
-            let found = self.inner.sessions.find(id).await?.ok_or(ENDED)?;
-            if found.user_id != user.id || found.expires_at <= SystemTime::now() {
-                return Err(ENDED);
-            }
-            session = Some(found);
-        }
-        let user = self.inner.users.find_by_id(&user.id).await?;
-        let user = user.ok_or(AuthError::Unauthorized("user no longer exists"))?;
-        if user.is_blocked() {
-            return Err(AuthError::Blocked);
-        }
-        Ok((user, session))
     }
 
     pub(super) fn check_permission(

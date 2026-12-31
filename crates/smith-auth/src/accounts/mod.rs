@@ -15,6 +15,7 @@ pub mod limiter;
 pub mod logged_in;
 pub mod mailer;
 mod messages;
+pub(crate) mod open_login;
 mod password_reset;
 pub mod registration;
 mod roles;

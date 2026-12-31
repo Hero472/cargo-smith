@@ -5,10 +5,9 @@ use std::time::SystemTime;
 use super::login::start;
 use super::provider::ProviderSettings;
 use super::{ProviderKind, ProviderLogin, ProviderOutcome, ProviderStart, ProviderUser};
+use crate::accounts::open_login::ENDED;
 use crate::stores::Identity;
 use crate::{Accounts, AuthError, CurrentUser, LoggedIn, Login, Message};
-
-const ENDED: AuthError = AuthError::Unauthorized("this login has ended");
 
 impl Accounts {
     /// Lets a user who is logged in also log in with a provider from now on. Continue as
@@ -81,7 +80,7 @@ impl Accounts {
         found: ProviderUser,
         session_id: &str,
     ) -> Result<ProviderLogin, AuthError> {
-        let user = self.user_of_session(session_id).await?.ok_or(ENDED)?;
+        let (user, _) = self.login_by_id(session_id).await?.ok_or(ENDED)?;
         self.needs_verified_email(&user)?;
         let provider = kind.as_str();
         let identity = Identity {
@@ -92,7 +91,7 @@ impl Accounts {
         };
         if settings.store.connect(identity).await? {
             // The user may have logged out everywhere, to stop whoever is doing this.
-            if self.user_of_session(session_id).await?.is_none() {
+            if self.login_by_id(session_id).await?.is_none() {
                 settings.store.disconnect(&user.id, provider).await?;
                 return Err(ENDED);
             }

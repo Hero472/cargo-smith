@@ -146,7 +146,9 @@ mod tests {
 
     use super::*;
     use crate::accounts::messages::{RESEND_AFTER, max_links};
-    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, TestUsers, builder, registration};
+    use crate::accounts::test_utils::{
+        EMAIL, Inbox, PASSWORD, TestUsers, builder, registration, session,
+    };
     use crate::{
         AccountsConfig, LoginLimits, MemorySessions, MemoryVerifications, Role, Verification,
     };
@@ -287,7 +289,8 @@ mod tests {
 
         // After changing the password
         let token = request(&accounts, &inbox, 2).await;
-        let change = accounts.change_password(&user.id, PASSWORD, "another password");
+        let ana = session(&accounts, &user).await;
+        let change = accounts.change_password(&ana, PASSWORD, "another password");
         change.await.unwrap();
         assert!(accounts.reset_password(&token, NEW).await.is_err());
         let notice = inbox.wait_for(3).await.message;

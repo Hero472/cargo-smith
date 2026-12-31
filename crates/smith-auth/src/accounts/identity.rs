@@ -54,15 +54,4 @@ impl Accounts {
         }
         Ok((user, session))
     }
-
-    /// Like [`current_login`](Self::current_login), but rejects stateless tokens, which
-    /// cannot be ended.
-    pub(crate) async fn open_login(
-        &self,
-        user: &CurrentUser,
-    ) -> Result<(UserRecord, Session), AuthError> {
-        let (user, session) = self.current_login(user).await?;
-        let session = session.ok_or(AuthError::Unauthorized("this login has ended"))?;
-        Ok((user, session))
-    }
 }

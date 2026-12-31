@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::Accounts;
 use super::logged_in::LoggedIn;
-use crate::stores::{Session, UserRecord};
+use crate::stores::Session;
 use crate::{AuthError, AuthService, CurrentUser, generate_secret};
 
 impl Accounts {
@@ -30,16 +30,6 @@ impl Accounts {
         self.inner.sessions.create(session).await?;
         self.logged_in(user).await;
         Ok(token)
-    }
-
-    /// The user of a login of any kind, if it is still open and they are not blocked.
-    pub(crate) async fn user_of_session(&self, id: &str) -> Result<Option<UserRecord>, AuthError> {
-        let session = self.inner.sessions.find(id).await?;
-        let Some(session) = session.filter(|s| s.expires_at > SystemTime::now()) else {
-            return Ok(None);
-        };
-        let user = self.inner.users.find_by_id(&session.user_id).await?;
-        Ok(user.filter(|user| !user.is_blocked()))
     }
 
     #[cfg(test)]
@@ -76,15 +66,9 @@ impl Accounts {
     }
 
     async fn open_session(&self, token: &str) -> Result<Option<(CurrentUser, Session)>, AuthError> {
-        let Some(session) = self.inner.sessions.find(&session_id(token)).await? else {
-            return Ok(None);
-        };
+        let login = self.login_by_id(&session_id(token)).await?;
         // Sessions with a refresh ID belong to JWT logins.
-        if session.refresh_id.is_some() || session.expires_at <= SystemTime::now() {
-            return Ok(None);
-        }
-        let user = self.inner.users.find_by_id(&session.user_id).await?;
-        let Some(user) = user.filter(|user| !user.is_blocked()) else {
+        let Some((user, session)) = login.filter(|(_, s)| s.refresh_id.is_none()) else {
             return Ok(None);
         };
         let data = self.load_token_data(&user).await?;

@@ -89,7 +89,7 @@ fn is_retry(session: &Session, used: &str) -> bool {
     let now = SystemTime::now();
     session.previous_refresh_id.as_deref() == Some(used)
         && session.rotated_at.is_some_and(|at| at + RETRY_GRACE > now)
-        && session.expires_at > now
+        && session.is_open()
 }
 
 #[cfg(test)]

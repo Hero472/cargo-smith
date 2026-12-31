@@ -103,7 +103,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::accounts::test_utils::{PASSWORD, builder, registration};
+    use crate::accounts::test_utils::{PASSWORD, builder, registration, session};
     use crate::common::lock;
     use crate::{AuthService, Role, generate_secret};
 
@@ -177,7 +177,8 @@ mod tests {
         };
         accounts.logout_everywhere(&user.id).await.unwrap();
         assert!(all_ended());
-        let change = accounts.change_password(&user.id, PASSWORD, "battery staple");
+        let ana = session(&accounts, &user).await;
+        let change = accounts.change_password(&ana, PASSWORD, "battery staple");
         change.await.unwrap();
         assert!(all_ended());
         system.block(&user.id, None, None).await.unwrap();

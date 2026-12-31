@@ -109,7 +109,7 @@ pub async fn change_password(
 ) -> Result<impl Responder, AppError> {
     let body = body.into_inner();
     accounts
-        .change_password(&user.id, &body.current_password, &body.new_password)
+        .change_password(&user, &body.current_password, &body.new_password)
         .await?;
     Ok(logged_out(&session))
 }

@@ -62,6 +62,9 @@ Uses `smith-auth` 0.2.2.
   `UserRecord`, so nobody is logged in who was only looked up. `Login::Done`, `Login::into_user` and `finish_login` give
   you one, so most apps compile as before. To log someone in without a password, such as right after `register`, call
   `accounts.as_system().log_in(&user.id)`.
+- **Breaking, after `smith-auth` 0.2.2:** `Accounts::change_password` takes the `CurrentUser` instead of an ID, and
+  refuses logins that have ended, blocked users and stateless tokens. To set a password without the current one, there
+  is still `request_password_reset`.
 - Cookie logins are renewed when the user comes back, as JWT logins already were. They used to end after their time
   even for people who use the app every day.
 - `MailError` tells whether trying again can help. Create it with `MailError::permanent("...")` or

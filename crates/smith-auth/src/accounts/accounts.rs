@@ -385,15 +385,21 @@ impl Accounts {
     /// Wrong current passwords are limited like failed logins. Users without a password,
     /// who log in with a [provider](crate::AccountsBuilder::with_providers), create their first one with
     /// [`request_password_reset`](Self::request_password_reset).
+    ///
+    /// # Errors
+    /// [`AuthError::Unauthorized`] if the login has ended, [`AuthError::Forbidden`] if the
+    /// current password is wrong or there is none, [`AuthError::TooManyAttempts`], and
+    /// [`AuthError::PasswordTooShort`] or [`AuthError::Invalid`] if the new one is not
+    /// acceptable.
     pub async fn change_password(
         &self,
-        user_id: &str,
+        user: &CurrentUser,
         current: &str,
         new: &str,
     ) -> Result<(), AuthError> {
+        let (user, _) = self.open_login(user).await?;
+        let user_id = &user.id;
         validation::check_password(new, self.inner.config.min_password_length)?;
-        let user = self.inner.users.find_by_id(user_id).await?;
-        let user = user.ok_or(AuthError::Unauthorized("user no longer exists"))?;
         self.check_own_password(&user, current).await?;
 
         let hash = self.inner.passwords.hash(new).await?;
@@ -561,7 +567,8 @@ mod tests {
     async fn users_without_a_password_cannot_change_it() {
         let accounts = accounts();
         let user = stored_user(&accounts).await;
-        let change = accounts.change_password(&user.id, "", "a new password");
+        let ana = session(&accounts, &user).await;
+        let change = accounts.change_password(&ana, "", "a new password");
         let Err(AuthError::Forbidden(text)) = change.await else {
             panic!("changed a password that does not exist");
         };
@@ -744,10 +751,11 @@ mod tests {
     async fn users_without_a_password_cannot_use_one() {
         let accounts = accounts();
         let user = stored_user(&accounts).await;
+        let ana = session(&accounts, &user).await;
         for password in ["", PASSWORD] {
             assert!(accounts.login("ana", password, None).await.is_err());
-            let change = accounts.change_password(&user.id, password, PASSWORD);
-            assert!(change.await.is_err());
+            let change = accounts.change_password(&ana, password, PASSWORD);
+            assert!(matches!(change.await, Err(AuthError::Forbidden(_))));
         }
     }
 
@@ -860,8 +868,9 @@ mod tests {
             .start_session(&user.logged_in(), ttl)
             .await
             .unwrap();
+        let ana = session(&accounts, &user).await;
         users.broken.store(true, Ordering::Relaxed);
-        let change = accounts.change_password(&user.id, PASSWORD, "battery staple");
+        let change = accounts.change_password(&ana, PASSWORD, "battery staple");
         assert!(change.await.is_err());
         assert!(accounts.session_user(&cookie).await.unwrap().is_none());
         assert!(accounts.login("ana", PASSWORD, None).await.is_ok());
@@ -933,7 +942,8 @@ mod tests {
             .start_session(&user.logged_in(), Duration::from_secs(60))
             .await
             .unwrap();
-        let change = async |current, new| accounts.change_password(&user.id, current, new).await;
+        let ana = session(&accounts, &user).await;
+        let change = async |current, new| accounts.change_password(&ana, current, new).await;
 
         assert!(matches!(
             change("wrong", "new password").await,
@@ -944,5 +954,10 @@ mod tests {
         assert!(accounts.session_user(&token).await.unwrap().is_none());
         assert!(accounts.login("ana", PASSWORD, None).await.is_err());
         assert!(accounts.login("ana", "new password", None).await.is_ok());
+        // The login that did it has ended too.
+        assert!(matches!(
+            change("new password", PASSWORD).await,
+            Err(AuthError::Unauthorized(_))
+        ));
     }
 }

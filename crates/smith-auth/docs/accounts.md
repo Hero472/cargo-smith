@@ -128,7 +128,7 @@ use smith_auth::{Accounts, AuthError, CurrentUser};
 async fn my_account(accounts: &Accounts, user: &CurrentUser) -> Result<(), AuthError> {
     // Ends all logins, also this one
     accounts
-        .change_password(&user.id, "correct horse", "battery staple")
+        .change_password(user, "correct horse", "battery staple")
         .await?;
     accounts.change_username(user, Some("ana_maria")).await?;
     accounts.logout(user).await?; // this device

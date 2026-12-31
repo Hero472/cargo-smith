@@ -389,7 +389,7 @@ async fn logins_expire_and_can_be_stopped() {
     // Ana changes her password while someone who knows the old one is guessing.
     let thief = token(&accounts).await;
     accounts
-        .change_password(&ana.id, PASSWORD, "battery staple")
+        .change_password(&ana, PASSWORD, "battery staple")
         .await
         .unwrap();
     let late = accounts.finish_login(&thief, &phone.recovery[0], None);
