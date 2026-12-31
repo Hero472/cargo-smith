@@ -34,6 +34,27 @@ Uses `smith-auth` 0.2.2.
 
 ### Changed
 
+- **Breaking, after `smith-auth` 0.2.2:** `Accounts` is set up with a builder, which checks everything together.
+  `Accounts::new` and `Accounts::with_config` are gone, and the `with_...` functions are on `AccountsBuilder`:
+
+  ```rust
+  // Before
+  let accounts = Accounts::with_config(users, sessions, config)
+      .with_email(verifications, mailer)
+      .with_two_factor(store, "My App", key)?;
+  // After
+  let accounts = Accounts::builder(users, sessions)
+      .with_config(config) // only if you had one
+      .with_email(verifications, mailer)
+      .with_two_factor(store, "My App", key)
+      .build()?;
+  ```
+
+  A mistake is now always the error `AuthError::Setup`. Some used to panic, and others were `AuthError::Internal` or
+  `AuthError::TwoFactorNotConfigured`. If you match on every `AuthError`, add it.
+- **Breaking, after `smith-auth` 0.2.2:** `Accounts::change_username` takes the `CurrentUser` instead of an ID, and
+  returns `()`. To rename someone by their ID, call `accounts.as_system().change_username(id, name)`. That one checks no
+  login, and also allows reserved names.
 - Cookie logins are renewed when the user comes back, as JWT logins already were. They used to end after their time
   even for people who use the app every day.
 - `MailError` tells whether trying again can help. Create it with `MailError::permanent("...")` or
@@ -47,6 +68,10 @@ Uses `smith-auth` 0.2.2.
 
 - Changing or resetting a password ended the old logins only afterwards. If it stopped halfway, whoever knew the old
   password stayed logged in.
+- `allowed_email_domains` without `with_email` let anyone register with a made up address of that domain. Such an app
+  does not start any more. Neither does one where `require_two_factor_for` names a role that does not exist, which
+  protected nobody.
+- `change_username` worked with the access token of a login that had ended, in routes of your own.
 - If a registration with Google or another provider stopped halfway, nobody could log in to the account. Now the next
   login with the same verified email finishes it, after 5 minutes.
 - `smith-auth` 0.2.1: both crates turned on all default features of `actix-web`, also in apps that had turned them off.

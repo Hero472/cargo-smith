@@ -6,7 +6,7 @@ when editors may do something new, you change one list and no handlers.
 ## 1. Define them
 
 ```rust
-use smith_auth::{Accounts, Permission, Role};
+use smith_auth::{AccountsBuilder, Permission, Role};
 
 const EDIT_POSTS: Permission = Permission::new("edit_posts");
 const DEPLOY: Permission = Permission::new("deploy");
@@ -14,7 +14,7 @@ const DEPLOY: Permission = Permission::new("deploy");
 const EDITOR: Role = Role::new("editor").can(&[EDIT_POSTS]);
 const DEVELOPER: Role = Role::new("developer").can(&[DEPLOY]);
 
-fn set_up(accounts: Accounts) -> Accounts {
+fn set_up(accounts: AccountsBuilder) -> AccountsBuilder {
     accounts.with_roles(&[EDITOR, DEVELOPER])
 }
 ```

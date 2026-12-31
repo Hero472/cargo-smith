@@ -4,7 +4,7 @@ use super::Permission;
 ///
 /// Every app has [`SUPER_ADMIN`](Self::SUPER_ADMIN), [`ADMIN`](Self::ADMIN) and
 /// [`USER`](Self::USER). Define your own as constants, and register them with
-/// [`Accounts::with_roles`](crate::Accounts::with_roles):
+/// [`with_roles`](crate::AccountsBuilder::with_roles):
 ///
 /// ```
 /// use smith_auth::{Permission, Role};

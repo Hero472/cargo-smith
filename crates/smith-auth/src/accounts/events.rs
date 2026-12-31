@@ -36,7 +36,7 @@ pub enum Event {
 }
 
 /// Does something of your own whenever something happens to an account, such as keeping a
-/// history. Turn it on with [`Accounts::with_events`].
+/// history. Turn it on with [`with_events`](crate::AccountsBuilder::with_events).
 ///
 /// ```
 /// use smith_auth::{Event, Events};
@@ -103,7 +103,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::accounts::test_utils::{PASSWORD, accounts, registration};
+    use crate::accounts::test_utils::{PASSWORD, builder, registration};
     use crate::common::lock;
     use crate::{AuthService, Role, generate_secret};
 
@@ -136,7 +136,7 @@ mod tests {
     #[actix_web::test]
     async fn tells_when_logins_end() {
         let ended = Ended::default();
-        let accounts = accounts().with_events(ended.clone());
+        let accounts = builder().with_events(ended.clone()).build().unwrap();
         let system = accounts.as_system();
         let ana = registration("ana", PASSWORD);
         let user = system.create_user(ana, Role::USER).await.unwrap();

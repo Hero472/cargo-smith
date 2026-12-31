@@ -54,7 +54,7 @@ pub enum AuthError {
     #[error("verify your email first")]
     EmailNotVerified,
     /// The role of the user needs two-factor login, and they have not turned it on. See
-    /// [`require_two_factor_for`](crate::Accounts::require_two_factor_for).
+    /// [`require_two_factor_for`](crate::AccountsBuilder::require_two_factor_for).
     #[error("turn on two-factor login first")]
     TwoFactorNeeded,
     /// The user still has to send what [`UserData`](crate::UserData) asks for.
@@ -77,13 +77,17 @@ pub enum AuthError {
     Password(#[from] bcrypt::BcryptError),
     #[error("{0}")]
     Encryption(&'static str),
-    #[error("call Accounts::with_email to send emails")]
+    /// A mistake in how the app is set up. See
+    /// [`AccountsBuilder::build`](crate::AccountsBuilder::build).
+    #[error("setup: {0}")]
+    Setup(String),
+    #[error("call AccountsBuilder::with_email to send emails")]
     EmailNotConfigured,
-    #[error("call Accounts::with_teams to use teams")]
+    #[error("call AccountsBuilder::with_teams to use teams")]
     TeamsNotConfigured,
-    #[error("call Accounts::with_providers to log in with other providers")]
+    #[error("call AccountsBuilder::with_providers to log in with other providers")]
     ProvidersNotConfigured,
-    #[error("call Accounts::with_two_factor to use two-factor login")]
+    #[error("call AccountsBuilder::with_two_factor to use two-factor login")]
     TwoFactorNotConfigured,
     #[error("provider: {0}")]
     Provider(#[from] ProviderError),
@@ -96,6 +100,10 @@ pub enum AuthError {
 }
 
 impl AuthError {
+    pub(crate) fn setup(problem: impl Into<String>) -> Self {
+        Self::Setup(problem.into())
+    }
+
     pub(crate) fn missing(permission: Permission) -> Self {
         Self::Forbidden(format!("requires the permission `{}`", permission.as_str()))
     }

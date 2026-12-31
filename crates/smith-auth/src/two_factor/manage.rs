@@ -26,7 +26,7 @@ impl Accounts {
     /// [`AuthError::Forbidden`] if the password is wrong or missing, or the login too old,
     /// [`AuthError::TooManyAttempts`] after wrong passwords, [`AuthError::Invalid`] if it
     /// is on already, and [`AuthError::EmailNotVerified`] after
-    /// [`with_email`](Self::with_email), because the email may belong to someone else.
+    /// [`with_email`](crate::AccountsBuilder::with_email), because the email may belong to someone else.
     pub async fn start_two_factor(
         &self,
         user: &CurrentUser,
@@ -57,7 +57,7 @@ impl Accounts {
     /// **Show them now and ask the user to save them.** Only hashes are stored, so they
     /// cannot be shown again. Devices that are logged in stay so.
     ///
-    /// After [`with_email`](Self::with_email), it also tells the user by email.
+    /// After [`with_email`](crate::AccountsBuilder::with_email), it also tells the user by email.
     ///
     /// # Errors
     /// [`AuthError::Forbidden`] if the code is wrong, [`AuthError::Invalid`] if it was not
@@ -106,7 +106,7 @@ impl Accounts {
     /// [`start_two_factor`](Self::start_two_factor), **and** a code or a recovery code.
     /// Returns `false` if it was not on.
     ///
-    /// After [`with_email`](Self::with_email), it also tells the user by email.
+    /// After [`with_email`](crate::AccountsBuilder::with_email), it also tells the user by email.
     ///
     /// For users who lost both, there is
     /// [`ActingAs::disable_two_factor`](crate::ActingAs::disable_two_factor).

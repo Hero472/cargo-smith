@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use crate::AuthError;
+
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(60 * 60);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -56,9 +58,8 @@ impl Default for Times {
 }
 
 impl Times {
-    /// # Panics
-    /// If one is zero or over its maximum.
-    pub(super) fn check(&self) {
+    /// None may be zero or over its maximum.
+    pub(super) fn check(&self) -> Result<(), AuthError> {
         for (name, time, max) in [
             ("verify_link", self.verify_link, 7 * DAY),
             ("verify_code", self.verify_code, HOUR),
@@ -68,11 +69,13 @@ impl Times {
             ("two_factor_setup", self.two_factor_setup, HOUR),
             ("provider_login", self.provider_login, HOUR),
         ] {
-            assert!(
-                !time.is_zero() && time <= max,
-                "Times::{name} must be more than zero and at most {} minutes",
-                max.as_secs() / 60
-            );
+            if time.is_zero() || time > max {
+                return Err(AuthError::setup(format!(
+                    "Times::{name} must be more than zero and at most {} minutes",
+                    max.as_secs() / 60
+                )));
+            }
         }
+        Ok(())
     }
 }

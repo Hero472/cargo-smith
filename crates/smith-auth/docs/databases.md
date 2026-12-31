@@ -27,9 +27,10 @@ async fn accounts(mailer: impl Mailer) -> Result<Accounts, Box<dyn std::error::E
     let pool = SqlitePool::connect("sqlite://app.db?mode=rwc").await?;
     let store = SqlStore::sqlite(pool).await?;
 
-    Ok(Accounts::new(store.clone(), store.clone())
+    Ok(Accounts::builder(store.clone(), store.clone())
         .with_email(store.clone(), mailer)
-        .with_teams(store, &[EDITOR]))
+        .with_teams(store, &[EDITOR])
+        .build()?)
 }
 ```
 

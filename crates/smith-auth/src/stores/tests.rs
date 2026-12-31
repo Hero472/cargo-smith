@@ -478,11 +478,11 @@ mod sql {
         const EDITOR: Role = Role::new("editor");
         let accounts = || {
             let google = FakeProvider::new(Google, "https://app.test/auth/google/callback");
-            Accounts::new(store.clone(), store.clone())
+            Accounts::builder(store.clone(), store.clone())
                 .with_teams(store.clone(), &[EDITOR])
                 .with_providers(store.clone(), vec![Box::new(google)])
-                .unwrap()
                 .with_two_factor(store.clone(), "My App", &"k".repeat(32))
+                .build()
                 .unwrap()
         };
         let app = accounts();

@@ -13,7 +13,8 @@ use super::{
 };
 use crate::common::lock;
 use crate::{
-    Accounts, AccountsConfig, AuthError, MemoryIdentities, MemorySessions, MemoryUsers, UserStore,
+    Accounts, AccountsBuilder, AccountsConfig, AuthError, MemoryIdentities, MemorySessions,
+    MemoryUsers, UserStore,
 };
 
 /// Accepts codes like `id:email`, from logins that it saw start.
@@ -69,13 +70,18 @@ pub fn setup_with(config: AccountsConfig) -> Accounts {
 }
 
 pub fn setup_users(users: impl UserStore, config: AccountsConfig) -> Accounts {
+    setup_builder(users, config).build().unwrap()
+}
+
+/// To turn on more than Google and GitHub.
+pub fn setup_builder(users: impl UserStore, config: AccountsConfig) -> AccountsBuilder {
     let providers = [ProviderKind::Google, ProviderKind::GitHub].map(|kind| {
         let url = format!("https://app.test/auth/{}/callback", kind.as_str());
         Box::new(FakeProvider::new(kind, &url)) as Box<dyn Provider>
     });
-    Accounts::with_config(users, MemorySessions::default(), config)
+    Accounts::builder(users, MemorySessions::default())
+        .with_config(config)
         .with_providers(MemoryIdentities::default(), providers.into())
-        .unwrap()
 }
 
 /// A browser that was sent to a provider.

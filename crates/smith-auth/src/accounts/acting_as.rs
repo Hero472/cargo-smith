@@ -151,7 +151,7 @@ impl<'a> ActingAs<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts::test_utils::{PASSWORD, accounts, registration, user_with_role};
+    use crate::accounts::test_utils::{PASSWORD, builder, registration, user_with_role};
     use crate::{AuthService, generate_secret};
 
     const EDITOR: Role = Role::new("editor").can(&[Permission::BLOCK_USERS]);
@@ -166,7 +166,10 @@ mod tests {
 
     /// Accounts and one user of each role, named after it.
     async fn team() -> (Accounts, impl AsyncFn(&str) -> CurrentUser) {
-        let accounts = accounts().with_roles(&[EDITOR, DEVELOPER, LEAD]);
+        let accounts = builder()
+            .with_roles(&[EDITOR, DEVELOPER, LEAD])
+            .build()
+            .unwrap();
         let built_in = [Role::SUPER_ADMIN, Role::ADMIN, Role::USER];
         for role in [EDITOR, DEVELOPER, LEAD].into_iter().chain(built_in) {
             user_with_role(&accounts, role.as_str(), role).await;

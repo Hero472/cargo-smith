@@ -24,15 +24,17 @@ const EDIT_POSTS: Permission = Permission::new("edit_posts");
 const EDITOR: Role = Role::new("editor").can(&[EDIT_POSTS]);
 
 fn accounts(mailer: impl Mailer, key: &str) -> Result<Accounts, AuthError> {
-    Accounts::new(MemoryUsers::default(), MemorySessions::default()) // always
+    Accounts::builder(MemoryUsers::default(), MemorySessions::default()) // always
         .with_roles(&[EDITOR]) // your own roles
         .with_email(MemoryVerifications::default(), mailer) // verify emails, reset passwords
         .with_teams(MemoryTeams::default(), &[EDITOR]) // roles that count in one team
         .with_two_factor(MemoryTwoFactor::default(), "My App", key) // codes from a phone
+        .build()
 }
 ```
 
-Everything after the first line is optional. A feature that you did not turn on answers with an error that
+Everything between the first line and `build` is optional, in any order. `build` checks that it fits together, and says
+what to change if not. So a mistake stops the app when it starts, and not a user later. A feature that you did not turn on answers with an error that
 names the missing `with_...`.
 
 ## What a login is

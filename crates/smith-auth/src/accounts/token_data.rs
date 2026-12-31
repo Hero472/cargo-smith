@@ -74,7 +74,7 @@ impl<T: TokenData> LoadJson for T {
 }
 
 impl Accounts {
-    /// `None` without [`with_token_data`](Self::with_token_data).
+    /// `None` without [`with_token_data`](crate::AccountsBuilder::with_token_data).
     pub(super) async fn load_token_data(
         &self,
         user: &UserRecord,
@@ -119,7 +119,7 @@ mod tests {
     use serde::Deserialize;
 
     use super::*;
-    use crate::accounts::test_utils::{accounts, stored_user};
+    use crate::accounts::test_utils::{accounts, builder, stored_user};
     use crate::{AuthService, generate_secret};
 
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -149,7 +149,8 @@ mod tests {
 
     fn counting() -> (Accounts, Arc<AtomicU32>) {
         let count = Arc::new(AtomicU32::new(1));
-        (accounts().with_token_data(Counter(count.clone())), count)
+        let accounts = builder().with_token_data(Counter(count.clone()));
+        (accounts.build().unwrap(), count)
     }
 
     fn count(user: &CurrentUser) -> u32 {

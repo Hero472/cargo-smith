@@ -3,20 +3,10 @@
 use std::time::SystemTime;
 
 use super::Accounts;
-use crate::roles::RoleSet;
 use crate::stores::{Session, UserChange, UserRecord};
 use crate::{AuthError, CurrentUser, Permission, Role};
 
 impl Accounts {
-    /// Registers your own roles. Without it, there are only the built-in ones.
-    ///
-    /// # Panics
-    /// If two roles have the same name, or one is [`Role::LEADER`].
-    pub fn with_roles(mut self, roles: &[Role]) -> Self {
-        self.roles = RoleSet::new(roles);
-        self
-    }
-
     /// Finds a role by its name, for example from a request.
     ///
     /// # Errors
@@ -50,7 +40,7 @@ impl Accounts {
     /// [`AuthError::Unauthorized`] if the login or the user no longer exists,
     /// [`AuthError::Blocked`], [`AuthError::Forbidden`] without the permission, and
     /// [`AuthError::TwoFactorNeeded`] if their role
-    /// [requires it](Self::require_two_factor_for).
+    /// [requires it](crate::AccountsBuilder::require_two_factor_for).
     pub async fn require_now(
         &self,
         user: &CurrentUser,
@@ -187,7 +177,7 @@ fn can_log_in(user: &UserRecord) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts::test_utils::{accounts, user_with_role};
+    use crate::accounts::test_utils::{accounts, builder, user_with_role};
     use crate::{AuthService, generate_secret};
 
     const EDIT: Permission = Permission::new("edit");
@@ -195,7 +185,7 @@ mod tests {
 
     #[actix_web::test]
     async fn new_roles_arrive_with_the_next_refresh() {
-        let accounts = accounts().with_roles(&[EDITOR]);
+        let accounts = builder().with_roles(&[EDITOR]).build().unwrap();
         let auth = AuthService::new(generate_secret()).unwrap();
         let user = user_with_role(&accounts, "ana", Role::USER).await;
         let current = |token: &str| CurrentUser::from(auth.verify_access_token(token).unwrap());
@@ -236,7 +226,7 @@ mod tests {
 
     #[actix_web::test]
     async fn require_now_does_not_trust_old_tokens() {
-        let accounts = accounts().with_roles(&[EDITOR]);
+        let accounts = builder().with_roles(&[EDITOR]).build().unwrap();
         let auth = AuthService::new(generate_secret()).unwrap();
         let user = user_with_role(&accounts, "ana", EDITOR).await;
         let login = async || {

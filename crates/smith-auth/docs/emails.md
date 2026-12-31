@@ -7,7 +7,7 @@ use smith_auth::{AppMailer, AuthError, PrintEmails, Theme};
 
 # fn example() -> Result<(), AuthError> {
 let mailer = AppMailer::new(Theme::new("My App"), "https://example.com", PrintEmails)?;
-// Then: accounts.with_email(verifications, mailer.clone())
+// Then: Accounts::builder(...).with_email(verifications, mailer.clone())
 # Ok(())
 # }
 ```

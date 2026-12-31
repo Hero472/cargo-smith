@@ -16,7 +16,7 @@ Say what you want to know, and store it in a table of your own:
 
 ```rust
 use serde::{Deserialize, Serialize};
-use smith_auth::{Accounts, AuthError, UserData, UserRecord, async_trait};
+use smith_auth::{AccountsBuilder, AuthError, UserData, UserRecord, async_trait};
 
 #[derive(Serialize, Deserialize)]
 struct Profile {
@@ -53,7 +53,7 @@ impl UserData for Profiles {
     }
 }
 
-fn set_up(accounts: Accounts) -> Accounts {
+fn set_up(accounts: AccountsBuilder) -> AccountsBuilder {
     accounts.with_user_data(Profiles)
 }
 ```
@@ -81,7 +81,7 @@ Then `/register` takes it inside `profile`, and `/me` shows it there:
 | In `AccountsConfig` | Who can come in |
 |---|---|
 | Nothing | Everyone |
-| `allowed_email_domains: vec!["company.com"]` | Everyone with such an email, also with Google. They must verify it, so it needs [`with_email`](accounts.md#emails) |
+| `allowed_email_domains: vec!["company.com"]` | Everyone with such an email, also with Google. They must verify it, so the app does not start without [`with_email`](accounts.md#emails) |
 | `registration_open: false` | Only people you invite. There is no `/register`, and Google only logs in users who exist |
 
 ### Invitations
@@ -145,7 +145,7 @@ The app does not start with zero, or with more than the maximum. The codes of th
 ## Knowing what happens
 
 ```rust
-use smith_auth::{Accounts, Event, Events, async_trait};
+use smith_auth::{AccountsBuilder, Event, Events, async_trait};
 
 struct MyEvents; // with your database
 
@@ -161,7 +161,7 @@ impl Events for MyEvents {
     }
 }
 
-fn set_up(accounts: Accounts) -> Accounts {
+fn set_up(accounts: AccountsBuilder) -> AccountsBuilder {
     accounts.with_events(MyEvents)
 }
 ```
@@ -178,11 +178,11 @@ There are also `PasswordChanged`, `Blocked` and `LoggedOut`.
 ## Two-factor login for admins
 
 ```rust
-use smith_auth::{Accounts, AuthError, MemoryTwoFactor, Role};
+use smith_auth::{AccountsBuilder, MemoryTwoFactor, Role};
 
-fn set_up(accounts: Accounts, key: &str) -> Result<Accounts, AuthError> {
+fn set_up(accounts: AccountsBuilder, key: &str) -> AccountsBuilder {
     accounts
-        .with_two_factor(MemoryTwoFactor::default(), "My App", key)?
+        .with_two_factor(MemoryTwoFactor::default(), "My App", key)
         .require_two_factor_for(&[Role::SUPER_ADMIN, Role::ADMIN])
 }
 ```

@@ -263,11 +263,13 @@ async fn stores_teams() {
         .unwrap();
     MongoTeams::new(&db).await.unwrap();
     let store = MongoTeams::new(&db).await.expect("restarting works");
-    let accounts = Accounts::new(
+    let accounts = Accounts::builder(
         MongoUsers::new(&db).await.unwrap(),
         MongoSessions::new(&db).await.unwrap(),
     )
-    .with_teams(store, &[EDITOR, DESIGNER]);
+    .with_teams(store, &[EDITOR, DESIGNER])
+    .build()
+    .unwrap();
     let user = async |name: &str, role| {
         let registration = Registration {
             username: Some(name.into()),

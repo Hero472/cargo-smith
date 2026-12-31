@@ -19,12 +19,12 @@ pub(crate) struct TeamSettings {
 
 impl TeamSettings {
     /// # Panics
-    /// Like [`Accounts::with_teams`].
-    pub(crate) fn new(store: impl TeamStore, roles: &[Role]) -> Self {
-        Self {
+    /// Like [`AccountsBuilder::with_teams`](crate::AccountsBuilder::with_teams).
+    pub(crate) fn new(store: impl TeamStore, roles: &[Role]) -> Result<Self, AuthError> {
+        Ok(Self {
             store: Box::new(store),
-            roles: TeamRoles::new(roles),
-        }
+            roles: TeamRoles::new(roles)?,
+        })
     }
 
     pub(super) fn member(&self, member: TeamMember) -> Member {
@@ -175,12 +175,12 @@ pub(super) fn check_name(name: &str) -> Result<String, AuthError> {
 ///
 /// # Errors
 /// All functions return [`AuthError::TeamsNotConfigured`] without
-/// [`Accounts::with_teams`].
+/// [`with_teams`](crate::AccountsBuilder::with_teams).
 #[derive(Clone, Copy)]
 pub struct Teams<'a>(&'a Accounts);
 
 impl Accounts {
-    /// The teams, after [`with_teams`](Self::with_teams).
+    /// The teams, after [`with_teams`](crate::AccountsBuilder::with_teams).
     pub fn teams(&self) -> Teams<'_> {
         Teams(self)
     }
@@ -191,7 +191,7 @@ impl Accounts {
 }
 
 impl Teams<'_> {
-    /// Creates a team that uses some of the roles given to [`Accounts::with_teams`].
+    /// Creates a team that uses some of the roles given to [`with_teams`](crate::AccountsBuilder::with_teams).
     /// The user `leader_id` becomes its [`Role::LEADER`].
     ///
     /// It does not check who asks for it.

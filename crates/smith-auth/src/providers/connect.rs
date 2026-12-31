@@ -20,7 +20,7 @@ impl Accounts {
     /// # Errors
     /// [`AuthError::Forbidden`] if the password is wrong or missing, or the login too old,
     /// [`AuthError::TooManyAttempts`] after wrong passwords, and
-    /// [`AuthError::EmailNotVerified`] after [`with_email`](Self::with_email), because the
+    /// [`AuthError::EmailNotVerified`] after [`with_email`](crate::AccountsBuilder::with_email), because the
     /// email may belong to someone else.
     pub async fn start_connecting(
         &self,
@@ -116,8 +116,11 @@ mod tests {
     use super::*;
     use crate::accounts::identity::RECENT;
     use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, registration, session, verify};
-    use crate::providers::test_utils::{Browser, setup};
-    use crate::{AuthService, MemoryVerifications, Session, UserRecord, generate_secret};
+    use crate::providers::test_utils::{Browser, setup, setup_builder};
+    use crate::{
+        AccountsConfig, AuthService, MemoryUsers, MemoryVerifications, Session, UserRecord,
+        generate_secret,
+    };
     use ProviderKind::{GitHub, Google};
 
     fn forbidden<T>(result: Result<T, AuthError>) -> bool {
@@ -135,7 +138,10 @@ mod tests {
     /// Ana has a password and is logged in.
     async fn ana() -> (Accounts, Inbox, CurrentUser) {
         let inbox = Inbox::default();
-        let accounts = setup().with_email(MemoryVerifications::default(), inbox.clone());
+        let accounts = setup_builder(MemoryUsers::default(), AccountsConfig::default())
+            .with_email(MemoryVerifications::default(), inbox.clone())
+            .build()
+            .unwrap();
         let ana = registration("ana", PASSWORD);
         let ana = accounts
             .as_system()

@@ -15,13 +15,11 @@ pub async fn accounts(db: &Db, mailer: AppMailer) -> Result<Accounts, AppError> 
         verified_email_required: Config::get_or("VERIFIED_EMAIL_REQUIRED", "true") == "true",
         ..Default::default()
     };
-    let accounts = Accounts::with_config(
-        MongoUsers::new(db).await?,
-        MongoSessions::new(db).await?,
-        settings,
-    )
-    .with_email(MongoVerifications::new(db).await?, mailer)
-    .with_roles(super::roles::ROLES);
+    let accounts = Accounts::builder(MongoUsers::new(db).await?, MongoSessions::new(db).await?)
+        .with_config(settings)
+        .with_email(MongoVerifications::new(db).await?, mailer)
+        .with_roles(super::roles::ROLES)
+        .build()?;
     Ok(accounts)
 }
 

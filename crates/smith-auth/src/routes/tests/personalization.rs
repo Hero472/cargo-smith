@@ -1,7 +1,6 @@
 //! What an app can change: its own data, who may register, names, times and events.
 
 use std::collections::HashMap;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,11 +9,10 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use crate::accounts::test_utils::{registration, session, user_with_role, verify};
+use crate::accounts::test_utils::{builder, registration, session, user_with_role, verify};
 use crate::common::lock;
 use crate::{
-    AuthError, Email, Event, Events, MailError, Mailer, MemorySessions, MemoryUsers, Registration,
-    Times, UserData, UserRecord,
+    AuthError, Email, Event, Events, MailError, Mailer, Registration, Times, UserData, UserRecord,
 };
 
 // ---------- Your own data ----------
@@ -79,8 +77,8 @@ async fn google(client: &mut Client, profile: &str) -> Answer {
 async fn users_register_with_a_profile() {
     for mode in BOTH {
         let profiles = Profiles::default();
-        let (accounts, inbox) = everything(AccountsConfig::default());
-        let accounts = accounts.with_user_data(profiles.clone());
+        let (accounts, inbox) = everything_and(AccountsConfig::default());
+        let accounts = accounts.with_user_data(profiles.clone()).build().unwrap();
         let mut ana = Client::new(&mode(&accounts));
 
         // Nothing is left of what did not work, not even a red one.
@@ -135,8 +133,11 @@ async fn users_register_with_a_profile() {
 #[actix_web::test]
 async fn a_profile_cannot_be_skipped() {
     for mode in BOTH {
-        let (accounts, _) = everything(AccountsConfig::default());
-        let accounts = accounts.with_user_data(Profiles::default());
+        let (accounts, _) = everything_and(AccountsConfig::default());
+        let accounts = accounts
+            .with_user_data(Profiles::default())
+            .build()
+            .unwrap();
         let mut ana = Client::new(&mode(&accounts));
         google(&mut ana, "1:ana@example.com").await;
 
@@ -189,7 +190,7 @@ async fn nobody_is_stopped_if_no_field_is_required() {
         }
     }
     for mode in BOTH {
-        let mut ana = Client::new(&mode(&accounts().with_user_data(Phones)));
+        let mut ana = Client::new(&mode(&builder().with_user_data(Phones).build().unwrap()));
         assert_eq!(ana.register().await.status, 201);
         assert_eq!(ana.get("/notes").await.status, 200);
     }
@@ -199,11 +200,14 @@ async fn nobody_is_stopped_if_no_field_is_required() {
 #[actix_web::test]
 async fn a_profile_does_not_reveal_who_has_an_account() {
     for mode in BOTH {
-        let (accounts, inbox) = everything(AccountsConfig {
+        let (accounts, inbox) = everything_and(AccountsConfig {
             verified_email_required: true,
             ..Default::default()
         });
-        let accounts = accounts.with_user_data(Profiles::default());
+        let accounts = accounts
+            .with_user_data(Profiles::default())
+            .build()
+            .unwrap();
         let mut ana = Client::new(&mode(&accounts));
         // Free, but it cannot be saved. Then taken.
         for color in ["red", "red", "blue", "black"] {
@@ -374,7 +378,10 @@ async fn an_invitation_ends_and_its_email_can_fail() {
             Err(MailError::temporary("no connection"))
         }
     }
-    let accounts = super::accounts().with_email(MemoryVerifications::default(), Broken);
+    let accounts = builder()
+        .with_email(MemoryVerifications::default(), Broken)
+        .build()
+        .unwrap();
     for _ in 0..2 {
         let sent = accounts.as_system().invite(EMAIL, Role::USER).await;
         assert!(matches!(sent, Err(AuthError::Mail(_))));
@@ -448,7 +455,7 @@ async fn usernames_follow_the_rules_of_the_app() {
         reserved_usernames: vec!["Admin", "root"],
         ..Default::default()
     };
-    let accounts = Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config);
+    let accounts = builder().with_config(config).build().unwrap();
     let mut ana = Client::new(&cookies(&accounts));
     let register = |name: &str| json!({ "username": name, "email": EMAIL, "password": PASSWORD });
     for (name, code) in [
@@ -476,11 +483,11 @@ async fn usernames_follow_the_rules_of_the_app() {
 
 #[test]
 fn an_app_with_wrong_settings_does_not_start() {
-    let starts = |config: AccountsConfig| {
-        let start = || {
-            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config);
-        };
-        catch_unwind(AssertUnwindSafe(start)).is_ok()
+    // With emails, so that only the settings can be wrong.
+    let starts = |config: AccountsConfig| match everything_and(config).0.build() {
+        Ok(_) => true,
+        Err(AuthError::Setup(_)) => false,
+        Err(other) => panic!("not a mistake in the setup: {other}"),
     };
     let default = AccountsConfig::default;
     let times = |times| AccountsConfig { times, ..default() };
@@ -636,10 +643,12 @@ impl History {
 async fn the_app_is_told_what_happens() {
     for mode in BOTH {
         let history = History::default();
-        let (accounts, inbox) = everything(AccountsConfig::default());
+        let (accounts, inbox) = everything_and(AccountsConfig::default());
         let accounts = accounts
             .with_events(history.clone())
-            .with_user_data(Profiles::default());
+            .with_user_data(Profiles::default())
+            .build()
+            .unwrap();
         let mut ana = Client::new(&mode(&accounts));
 
         // Nothing happened
@@ -691,10 +700,11 @@ async fn the_app_is_told_what_happens() {
 #[actix_web::test]
 async fn some_roles_need_two_factor_login() {
     for mode in BOTH {
-        let (accounts, _) = everything(AccountsConfig::default());
+        let (accounts, _) = everything_and(AccountsConfig::default());
         let accounts = accounts
             .with_user_data(Profiles::default())
             .require_two_factor_for(&[Role::ADMIN])
+            .build()
             .unwrap();
         let admin = Registration {
             username: Some("ana".into()),
@@ -761,6 +771,48 @@ async fn some_roles_need_two_factor_login() {
             .unwrap();
         assert!(session(&accounts, &bob).await.two_factor_needed);
     }
-    let forgotten = accounts().require_two_factor_for(&[Role::ADMIN]);
-    assert!(matches!(forgotten, Err(AuthError::TwoFactorNotConfigured)));
+}
+
+const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+/// Each part is fine by itself.
+#[test]
+fn an_app_whose_parts_do_not_fit_does_not_start() {
+    const EDITOR: Role = Role::new("editor");
+    let two_factor = || builder().with_two_factor(MemoryTwoFactor::default(), "My App", KEY);
+    let only_company = || AccountsConfig {
+        allowed_email_domains: vec!["company.com"],
+        ..Default::default()
+    };
+    let with_email = |accounts: AccountsBuilder| {
+        accounts.with_email(MemoryVerifications::default(), Inbox::default())
+    };
+    for (wrong, right, names) in [
+        (
+            builder().with_config(only_company()),
+            with_email(builder().with_config(only_company())),
+            "with_email",
+        ),
+        (
+            builder().require_two_factor_for(&[Role::ADMIN]),
+            // In any order
+            builder()
+                .require_two_factor_for(&[Role::ADMIN])
+                .with_two_factor(MemoryTwoFactor::default(), "My App", KEY),
+            "with_two_factor",
+        ),
+        (
+            two_factor().require_two_factor_for(&[EDITOR]),
+            two_factor()
+                .require_two_factor_for(&[EDITOR])
+                .with_roles(&[EDITOR]),
+            "with_roles",
+        ),
+    ] {
+        match wrong.build() {
+            Err(AuthError::Setup(problem)) => assert!(problem.contains(names), "{problem}"),
+            _ => panic!("started without {names}"),
+        }
+        assert!(right.build().is_ok(), "{names}");
+    }
 }

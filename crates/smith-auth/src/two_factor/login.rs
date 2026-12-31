@@ -32,7 +32,7 @@ pub enum Login {
 }
 
 impl Login {
-    /// The user, for apps without [`with_two_factor`](Accounts::with_two_factor).
+    /// The user, for apps without [`with_two_factor`](crate::AccountsBuilder::with_two_factor).
     ///
     /// # Errors
     /// [`AuthError::Forbidden`] if a code is needed. Nobody gets in without it.

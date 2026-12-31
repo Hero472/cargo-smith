@@ -16,7 +16,7 @@ pub use smith_auth::{AuthRoutes, LoginRequired, generate_secret};
 pub use smith_auth::{AuthService, Claims, CurrentUser, JwtMiddleware, TokenPair, TokenType};
 
 // Accounts & Sessions
-pub use smith_auth::{Accounts, AccountsConfig, Login, LoginLimits, Registration};
+pub use smith_auth::{Accounts, AccountsBuilder, AccountsConfig, Login, LoginLimits, Registration};
 pub use smith_auth::{CrossOriginProtection, SessionConfig, SessionMiddleware, TokenData};
 pub use smith_auth::{Event, Events, RequestLimits, Times, UserData, UserRecord};
 pub use smith_auth::{client_ip, client_ip_behind};

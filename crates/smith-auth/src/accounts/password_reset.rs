@@ -53,10 +53,10 @@ impl Accounts {
     /// Sets a new password with the token from the link, and ends all logins of the
     /// user. The link works once, for an [hour](crate::Times::reset_link).
     ///
-    /// It also disconnects all [providers](Self::with_providers), as one may belong to
+    /// It also disconnects all [providers](crate::AccountsBuilder::with_providers), as one may belong to
     /// whoever had access to the account. The user can connect theirs again.
     ///
-    /// [Two-factor login](Self::with_two_factor) stays on. Otherwise, access to the email
+    /// [Two-factor login](crate::AccountsBuilder::with_two_factor) stays on. Otherwise, access to the email
     /// would be enough to get in.
     ///
     /// It also verifies the email, since the user received the link there. This is
@@ -146,10 +146,9 @@ mod tests {
 
     use super::*;
     use crate::accounts::messages::{RESEND_AFTER, max_links};
-    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, TestUsers, registration};
+    use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, TestUsers, builder, registration};
     use crate::{
-        AccountsConfig, LoginLimits, MemorySessions, MemoryUsers, MemoryVerifications, Role,
-        Verification,
+        AccountsConfig, LoginLimits, MemorySessions, MemoryVerifications, Role, Verification,
     };
 
     const NEW: &str = "battery staple";
@@ -165,9 +164,11 @@ mod tests {
             },
             ..Default::default()
         };
-        let accounts =
-            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config)
-                .with_email(MemoryVerifications::default(), inbox.clone());
+        let accounts = builder()
+            .with_config(config)
+            .with_email(MemoryVerifications::default(), inbox.clone())
+            .build()
+            .unwrap();
         let ana = registration("ana", PASSWORD);
         let user = accounts.as_system().create_user(ana, Role::USER).await;
         (accounts, inbox, user.unwrap())
@@ -222,8 +223,10 @@ mod tests {
     #[actix_web::test]
     async fn nobody_stays_logged_in_if_it_stops_halfway() {
         let (users, inbox) = (Arc::new(TestUsers::default()), Inbox::default());
-        let accounts = Accounts::new(users.clone(), MemorySessions::default())
-            .with_email(MemoryVerifications::default(), inbox.clone());
+        let accounts = Accounts::builder(users.clone(), MemorySessions::default())
+            .with_email(MemoryVerifications::default(), inbox.clone())
+            .build()
+            .unwrap();
         let ana = registration("ana", PASSWORD);
         let user = accounts.as_system().create_user(ana, Role::USER).await;
         let ttl = Duration::from_secs(60);

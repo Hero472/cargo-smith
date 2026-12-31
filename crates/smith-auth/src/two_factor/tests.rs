@@ -8,13 +8,15 @@ use super::Login;
 use super::codes::{code_at, current_step};
 use crate::accounts::identity::RECENT;
 use crate::accounts::test_utils::{
-    EMAIL, Inbox, PASSWORD, registration, session, user_with_role, verify,
+    EMAIL, Inbox, PASSWORD, accounts, builder, registration, session, user_with_role, verify,
+    without_email,
 };
 use crate::providers::ProviderKind::Google;
-use crate::providers::test_utils::{Browser, setup};
+use crate::providers::test_utils::{Browser, setup_builder};
 use crate::{
-    Accounts, AuthError, AuthService, CurrentUser, MemorySessions, MemoryTwoFactor, MemoryUsers,
-    MemoryVerifications, Message, Permission, Role, UserRecord, generate_secret,
+    Accounts, AccountsBuilder, AccountsConfig, AuthError, AuthService, CurrentUser,
+    MemoryTwoFactor, MemoryUsers, MemoryVerifications, Message, Permission, Role, UserRecord,
+    generate_secret,
 };
 
 fn forbidden<T>(result: Result<T, AuthError>) -> bool {
@@ -29,16 +31,26 @@ fn limited<T>(result: Result<T, AuthError>) -> bool {
     matches!(result, Err(AuthError::TooManyAttempts { .. }))
 }
 
-fn two_factor(accounts: Accounts) -> Accounts {
-    let key = generate_secret();
-    let accounts = accounts.with_two_factor(MemoryTwoFactor::default(), "My App", &key);
-    accounts.unwrap()
+/// With Google, GitHub and two-factor login.
+fn two_factor() -> AccountsBuilder {
+    setup_builder(MemoryUsers::default(), AccountsConfig::default()).with_two_factor(
+        MemoryTwoFactor::default(),
+        "My App",
+        &generate_secret(),
+    )
 }
 
 /// Ana, who is logged in and has not turned it on.
 async fn ana() -> (Accounts, Inbox, CurrentUser) {
+    ana_in(two_factor()).await
+}
+
+async fn ana_in(accounts: AccountsBuilder) -> (Accounts, Inbox, CurrentUser) {
     let inbox = Inbox::default();
-    let accounts = two_factor(setup()).with_email(MemoryVerifications::default(), inbox.clone());
+    let accounts = accounts
+        .with_email(MemoryVerifications::default(), inbox.clone())
+        .build()
+        .unwrap();
     let ana = registration("ana", PASSWORD);
     let ana = accounts.as_system().create_user(ana, Role::USER).await;
     let ana = ana.unwrap();
@@ -171,7 +183,7 @@ async fn logs_in_with_a_code() {
 
 #[actix_web::test]
 async fn providers_need_the_code_too() {
-    let accounts = two_factor(setup());
+    let accounts = two_factor().build().unwrap();
     let log_in = async || {
         let login = Browser::log_in(&accounts, Google, "1:ana@example.com").await;
         login.unwrap().login
@@ -241,8 +253,8 @@ async fn admins_help_users_who_lost_everything() {
     const HELPER: Role = Role::new("helper").can(&[Permission::DISABLE_TWO_FACTOR]);
     const EDITOR: Role = Role::new("editor").can(&[Permission::BLOCK_USERS]);
 
-    let (accounts, inbox, ana) = ana().await;
-    let accounts = accounts.with_roles(&[HELPER, EDITOR]);
+    let with_roles = two_factor().with_roles(&[HELPER, EDITOR]);
+    let (accounts, inbox, ana) = ana_in(with_roles).await;
     Phone::set_up(&accounts, &ana, Some(PASSWORD)).await;
     inbox.wait_for(1).await;
     let pending = token(&accounts).await;
@@ -514,7 +526,7 @@ async fn nothing_is_left_of_deleted_users() {
 
 #[actix_web::test]
 async fn old_logins_without_a_password_are_not_enough() {
-    let accounts = two_factor(setup());
+    let accounts = two_factor().build().unwrap();
     let user: UserRecord = {
         let login = Browser::log_in(&accounts, Google, "1:ana@example.com").await;
         login.unwrap().login.into_user().unwrap()
@@ -537,8 +549,9 @@ async fn old_logins_without_a_password_are_not_enough() {
 #[actix_web::test]
 async fn weak_settings_are_rejected() {
     let set_up = |name: &str, key: &str| {
-        Accounts::new(MemoryUsers::default(), MemorySessions::default())
+        builder()
             .with_two_factor(MemoryTwoFactor::default(), name, key)
+            .build()
             .is_ok()
     };
     let key = generate_secret();
@@ -552,7 +565,7 @@ async fn weak_settings_are_rejected() {
         assert!(!set_up(name, key), "{name}, {key}");
     }
     // Without it, the functions fail and logins work as always.
-    let none = Accounts::new(MemoryUsers::default(), MemorySessions::default());
+    let none = accounts();
     let result = none.finish_login("", "", None).await;
     assert!(matches!(result, Err(AuthError::TwoFactorNotConfigured)));
 }
@@ -561,10 +574,11 @@ async fn weak_settings_are_rejected() {
 #[actix_web::test]
 async fn needs_a_verified_email() {
     let inbox = Inbox::default();
-    let plain = two_factor(setup());
-    let accounts = plain
-        .clone()
-        .with_email(MemoryVerifications::default(), inbox.clone());
+    let accounts = two_factor()
+        .with_email(MemoryVerifications::default(), inbox.clone())
+        .build()
+        .unwrap();
+    let plain = without_email(&accounts);
     let user = registration("ana", PASSWORD);
     let user = accounts.as_system().create_user(user, Role::USER).await;
     let user = user.unwrap();

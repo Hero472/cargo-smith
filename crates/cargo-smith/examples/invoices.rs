@@ -147,10 +147,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     database.drop().await?;
 
     let auth = AuthService::new(generate_secret())?;
-    let accounts = Accounts::new(MongoUsers::new(&db).await?, MongoSessions::new(&db).await?)
+    let accounts = Accounts::builder(MongoUsers::new(&db).await?, MongoSessions::new(&db).await?)
         .with_token_data(Companies {
             members: db.collection("members"),
-        });
+        })
+        .build()?;
     let invoices = db.collection::<Invoice>("invoices").owned_by("company_id");
 
     // Ana works at company 42, and Bob at 43.

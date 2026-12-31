@@ -118,7 +118,7 @@ the database:
 
 ```rust
 use serde::{Deserialize, Serialize};
-use smith_auth::{Accounts, AuthError, CurrentUser, TokenData, UserRecord, async_trait};
+use smith_auth::{AccountsBuilder, AuthError, CurrentUser, TokenData, UserRecord, async_trait};
 
 #[derive(Serialize, Deserialize)]
 struct MyData {
@@ -137,7 +137,7 @@ impl TokenData for Companies {
     }
 }
 
-fn set_up(accounts: Accounts) -> Accounts {
+fn set_up(accounts: AccountsBuilder) -> AccountsBuilder {
     accounts.with_token_data(Companies)
 }
 

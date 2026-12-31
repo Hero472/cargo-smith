@@ -300,11 +300,8 @@ mod tests {
 
     use super::*;
     use crate::accounts::messages::{RESEND_AFTER, max_links};
-    use crate::accounts::test_utils::{self, EMAIL, Inbox, PASSWORD, registration};
-    use crate::{
-        AccountsConfig, LoginLimits, MemorySessions, MemoryUsers, MemoryVerifications,
-        Registration, RequestLimits,
-    };
+    use crate::accounts::test_utils::{self, EMAIL, Inbox, PASSWORD, builder, registration};
+    use crate::{AccountsConfig, LoginLimits, MemoryVerifications, Registration, RequestLimits};
 
     /// Ana has registered and received the first message.
     async fn setup() -> (Accounts, Inbox, UserRecord) {
@@ -313,9 +310,11 @@ mod tests {
             verified_email_required: true,
             ..Default::default()
         };
-        let accounts =
-            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config)
-                .with_email(MemoryVerifications::default(), inbox.clone());
+        let accounts = builder()
+            .with_config(config)
+            .with_email(MemoryVerifications::default(), inbox.clone())
+            .build()
+            .unwrap();
         let user = accounts.register(registration("ana", PASSWORD), None).await;
         inbox.wait_for(1).await;
         (accounts, inbox, user.unwrap().unwrap())
@@ -424,9 +423,11 @@ mod tests {
             ..Default::default()
         };
         let inbox = Inbox::default();
-        let accounts =
-            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config)
-                .with_email(MemoryVerifications::default(), inbox.clone());
+        let accounts = builder()
+            .with_config(config)
+            .with_email(MemoryVerifications::default(), inbox.clone())
+            .build()
+            .unwrap();
         let ana = registration("ana", PASSWORD);
         accounts.register(ana, None).await.unwrap();
         let (token, _) = inbox.secrets(1).await;
@@ -585,9 +586,11 @@ mod tests {
             },
             ..Default::default()
         };
-        let accounts =
-            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config)
-                .with_email(MemoryVerifications::default(), Inbox::default());
+        let accounts = builder()
+            .with_config(config)
+            .with_email(MemoryVerifications::default(), Inbox::default())
+            .build()
+            .unwrap();
         let ip = Some(IpAddr::from([1, 2, 3, 4]));
         accounts
             .register(registration("ana", PASSWORD), ip)
@@ -622,8 +625,10 @@ mod tests {
     #[actix_web::test]
     async fn new_logins_are_told_to_verified_users() {
         let inbox = Inbox::default();
-        let accounts =
-            test_utils::accounts().with_email(MemoryVerifications::default(), inbox.clone());
+        let accounts = builder()
+            .with_email(MemoryVerifications::default(), inbox.clone())
+            .build()
+            .unwrap();
         let mut user = test_utils::stored_user(&accounts).await;
         let ttl = Duration::from_secs(60);
         let hours_ago = |hours: u64| SystemTime::now() - Duration::from_secs(hours * 60 * 60);
@@ -650,9 +655,11 @@ mod tests {
             ..AccountsConfig::default()
         };
         let inbox = Inbox::default();
-        let accounts =
-            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), quiet)
-                .with_email(MemoryVerifications::default(), inbox.clone());
+        let accounts = builder()
+            .with_config(quiet)
+            .with_email(MemoryVerifications::default(), inbox.clone())
+            .build()
+            .unwrap();
         accounts.start_session(&user, ttl).await.unwrap();
         rt::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(inbox.count(), 0);

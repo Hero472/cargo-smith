@@ -4,6 +4,7 @@ use std::time::Duration;
 use super::limiter::{LoginLimits, RequestLimits};
 use super::times::Times;
 use super::validation::MAX_USERNAME_CHARS;
+use crate::AuthError;
 
 /// Settings of [`Accounts`](crate::Accounts).
 ///
@@ -19,13 +20,13 @@ use super::validation::MAX_USERNAME_CHARS;
 pub struct AccountsConfig {
     /// Whether anyone can [`register`](crate::Accounts::register). Turn it off if only
     /// people you [invite](crate::ActingAs::invite) may have an account. A
-    /// [provider](crate::Accounts::with_providers) then only logs in users who exist.
+    /// [provider](crate::AccountsBuilder::with_providers) then only logs in users who exist.
     pub registration_open: bool,
     /// If there are any, only emails of these domains can register, such as
     /// `company.com`. Subdomains count as others. Users you create or invite are exempt.
     ///
-    /// **It needs [`with_email`](crate::Accounts::with_email)**, or anyone can make up an
-    /// address. Users then always have to verify theirs, as with
+    /// **It needs [`with_email`](crate::AccountsBuilder::with_email)**, or anyone could make up an
+    /// address, so the app does not start without. Users then always have to verify theirs, as with
     /// [`verified_email_only`](Self::verified_email_only).
     pub allowed_email_domains: Vec<&'static str>,
     /// Whether [`register`](crate::Accounts::register) needs a username. Turn it off
@@ -37,11 +38,11 @@ pub struct AccountsConfig {
     /// Whether users must verify their email before they can log in. Users without
     /// an email, such as an administrator you created, still can.
     ///
-    /// Together with [`with_email`](crate::Accounts::with_email), this also keeps
+    /// Together with [`with_email`](crate::AccountsBuilder::with_email), this also keeps
     /// strangers from finding out whether an email has an account.
     pub verified_email_required: bool,
     /// Whether users can log in, but not do anything else, until they verify their email.
-    /// It needs [`with_email`](crate::Accounts::with_email).
+    /// It needs [`with_email`](crate::AccountsBuilder::with_email).
     ///
     /// [`AuthRoutes`](crate::AuthRoutes) applies it: to its own routes, and to yours with
     /// [`login_required`](crate::AuthRoutes::login_required). **If you use
@@ -120,27 +121,28 @@ fn half_of_the_cores() -> usize {
 }
 
 impl AccountsConfig {
-    /// Mistakes that would only show up later, or make the app insecure.
-    ///
-    /// # Panics
-    /// If there is one.
-    pub(super) fn check(&self) {
-        self.times.check();
+    /// Finds mistakes that would only show up later, or make the app insecure.
+    pub(super) fn check(&self) -> Result<(), AuthError> {
+        self.times.check()?;
         let (min, max) = (self.min_username_length, self.max_username_length);
-        assert!(
-            1 <= min && min <= max && max <= MAX_USERNAME_CHARS,
-            "usernames must have at least 1 and at most {MAX_USERNAME_CHARS} characters"
-        );
-        assert!(
-            self.passwords_at_once >= 1,
-            "passwords_at_once must be at least 1, or nobody could log in"
-        );
-        for domain in &self.allowed_email_domains {
-            assert!(
-                domain.contains('.') && !domain.contains(['@', ' ', '*']),
-                "allowed_email_domains: `{domain}` must be a domain such as `company.com`"
-            );
+        if min < 1 || min > max || max > MAX_USERNAME_CHARS {
+            return Err(AuthError::setup(format!(
+                "usernames must have at least 1 and at most {MAX_USERNAME_CHARS} characters"
+            )));
         }
+        if self.passwords_at_once < 1 {
+            return Err(AuthError::setup(
+                "passwords_at_once must be at least 1, or nobody could log in",
+            ));
+        }
+        for domain in &self.allowed_email_domains {
+            if !domain.contains('.') || domain.contains(['@', ' ', '*']) {
+                return Err(AuthError::setup(format!(
+                    "allowed_email_domains: `{domain}` must be a domain such as `company.com`"
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Whether someone can register with an email, in lowercase.

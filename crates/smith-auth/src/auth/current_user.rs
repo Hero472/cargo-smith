@@ -44,7 +44,7 @@ pub struct CurrentUser {
     /// With tokens, it is as of the last login or refresh.
     #[serde(skip)]
     pub email_unverified: bool,
-    /// Whether their role [requires](crate::Accounts::require_two_factor_for) two-factor
+    /// Whether their role [requires](crate::AccountsBuilder::require_two_factor_for) two-factor
     /// login, and they have not turned it on. Until then they have no permissions.
     #[serde(skip)]
     pub two_factor_needed: bool,

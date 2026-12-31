@@ -4,23 +4,20 @@ use std::time::SystemTime;
 
 use serde_json::Value;
 
+use super::builder::AccountsBuilder;
 use super::config::AccountsConfig;
 use super::events::{Event, Events};
 use super::limiter::{Limiter, LoginLimiter};
-use super::mailer::Mailer;
 use super::messages::EmailSender;
 use super::registration::Registration;
 use super::times::Times;
-use super::token_data::{LoadJson, TokenData};
-use super::user_data::{JsonProfiles, UserData};
+use super::token_data::LoadJson;
+use super::user_data::JsonProfiles;
 use super::validation;
 use crate::auth::password::Passwords;
 use crate::providers::ProviderSettings;
 use crate::roles::RoleSet;
-use crate::stores::{
-    NewUser, SessionStore, StoreError, TeamStore, UserChange, UserRecord, UserStore,
-    VerificationStore,
-};
+use crate::stores::{NewUser, SessionStore, StoreError, UserChange, UserRecord, UserStore};
 use crate::teams::TeamSettings;
 use crate::two_factor::TwoFactorSettings;
 use crate::{AuthError, CurrentUser, Login, Role};
@@ -56,81 +53,28 @@ pub(super) struct Inner {
     requests: Limiter,
 }
 
-impl Accounts {
-    /// Uses the default [`AccountsConfig`].
-    pub fn new(users: impl UserStore, sessions: impl SessionStore) -> Self {
-        Self::with_config(users, sessions, AccountsConfig::default())
-    }
-
-    /// # Panics
-    /// If a setting is not acceptable, such as one of the [`Times`] over its maximum.
-    pub fn with_config(
-        users: impl UserStore,
-        sessions: impl SessionStore,
+impl Inner {
+    pub(super) fn new(
+        users: Box<dyn UserStore>,
+        sessions: Box<dyn SessionStore>,
         config: AccountsConfig,
     ) -> Self {
-        config.check();
         Self {
-            inner: Arc::new(Inner {
-                users: Box::new(users),
-                sessions: Box::new(sessions),
-                limiter: LoginLimiter::new(config.login_limits),
-                passwords: Passwords::new(config.passwords_at_once),
-                requests: Limiter::new(config.request_limits.window),
-                config,
-            }),
-            email: None,
-            token_data: None,
-            user_data: None,
-            events: None,
-            roles: RoleSet::new(&[]),
-            teams: None,
-            providers: None,
-            two_factor: None,
-            two_factor_roles: Vec::new(),
+            users,
+            sessions,
+            limiter: LoginLimiter::new(config.login_limits),
+            passwords: Passwords::new(config.passwords_at_once),
+            requests: Limiter::new(config.request_limits.window),
+            config,
         }
     }
+}
 
-    /// Lets users verify their email and reset a forgotten password, with links sent
-    /// through `mailer`.
-    pub fn with_email(
-        mut self,
-        verifications: impl VerificationStore,
-        mailer: impl Mailer,
-    ) -> Self {
-        self.email = Some(Arc::new(EmailSender::new(verifications, mailer)));
-        self
-    }
-
-    /// Adds your own data to the tokens of each user. See [`TokenData`].
-    pub fn with_token_data(mut self, source: impl TokenData) -> Self {
-        self.token_data = Some(Arc::new(source));
-        self
-    }
-
-    /// Asks users for your own data, such as their company. See [`UserData`].
-    pub fn with_user_data(mut self, source: impl UserData) -> Self {
-        self.user_data = Some(Arc::new(source));
-        self
-    }
-
-    /// Tells you when someone registers, logs in and more. See [`Events`].
-    pub fn with_events(mut self, events: impl Events) -> Self {
-        self.events = Some(Arc::new(events));
-        self
-    }
-
-    /// Lets users form [`teams`](Self::teams), in which each has one of these roles or
-    /// [`Role::LEADER`].
-    ///
-    /// They are apart from the roles of the app, given to
-    /// [`with_roles`](Self::with_roles).
-    ///
-    /// # Panics
-    /// If two roles have the same name, or one is built in for the app.
-    pub fn with_teams(mut self, store: impl TeamStore, roles: &[Role]) -> Self {
-        self.teams = Some(Arc::new(TeamSettings::new(store, roles)));
-        self
+impl Accounts {
+    /// Starts setting up the accounts of an app, with the stores that every app needs. Turn
+    /// on the rest, and then call [`build`](AccountsBuilder::build).
+    pub fn builder(users: impl UserStore, sessions: impl SessionStore) -> AccountsBuilder {
+        AccountsBuilder::new(users, sessions)
     }
 
     /// Whether everyone needs an email: also to see if it is of an allowed domain.
@@ -182,9 +126,9 @@ impl Accounts {
     }
 
     /// Registers a user with [`Role::USER`], and saves their profile if you have
-    /// [`UserData`]. Call it from a request handler.
+    /// [`UserData`](crate::UserData). Call it from a request handler.
     ///
-    /// After [`with_email`](Self::with_email), it also sends the message to verify
+    /// After [`with_email`](crate::AccountsBuilder::with_email), it also sends the message to verify
     /// the email, without waiting for it.
     ///
     /// If [`verified_email_required`](AccountsConfig::verified_email_required) is
@@ -202,7 +146,8 @@ impl Accounts {
     /// acceptable, [`AuthError::UsernameTaken`], [`AuthError::EmailTaken`] unless it
     /// is hidden as described, and [`AuthError::TooManyAttempts`]. Also
     /// [`AuthError::RegistrationClosed`] and [`AuthError::EmailNotAllowed`] if the
-    /// [`AccountsConfig`] says so, and what your [`UserData`] returns.
+    /// [`AccountsConfig`] says so, and what your
+    /// [`UserData`](crate::UserData) returns.
     pub async fn register(
         &self,
         registration: Registration,
@@ -372,7 +317,7 @@ impl Accounts {
     /// Checks a username or email, and a password.
     ///
     /// The user is logged in with [`Login::Done`]. With [`Login::CodeNeeded`], they have
-    /// turned on [two-factor login](Self::with_two_factor), and have to type a code first.
+    /// turned on [two-factor login](crate::AccountsBuilder::with_two_factor), and have to type a code first.
     ///
     /// Pass the client's address, for example from [`client_ip`](crate::client_ip),
     /// to limit failures per address. **Without it, anyone can lock a user out** by
@@ -435,10 +380,10 @@ impl Accounts {
     }
 
     /// Changes a password and ends all logins of the user, including the current one.
-    /// After [`with_email`](Self::with_email), it also tells the user by email.
+    /// After [`with_email`](crate::AccountsBuilder::with_email), it also tells the user by email.
     ///
     /// Wrong current passwords are limited like failed logins. Users without a password,
-    /// who log in with a [provider](Self::with_providers), create their first one with
+    /// who log in with a [provider](crate::AccountsBuilder::with_providers), create their first one with
     /// [`request_password_reset`](Self::request_password_reset).
     pub async fn change_password(
         &self,
@@ -487,43 +432,32 @@ impl Accounts {
         Ok(())
     }
 
-    /// Changes a username, or removes it with `None`. Returns `false` if there is no
-    /// such user.
+    /// Changes the username of a user who is logged in, or removes it with `None`.
     ///
     /// The old one is free for others at once, so refer to users by their ID. Access
-    /// tokens already issued keep the old one until they expire.
+    /// tokens already issued keep the old one until they expire. To rename someone else,
+    /// there is [`AsSystem::change_username`](crate::AsSystem::change_username).
     ///
     /// # Errors
-    /// [`AuthError::UsernameTaken`], [`AuthError::UsernameLength`], and
-    /// [`AuthError::Invalid`] if it is not acceptable or reserved, or is removed although it is
+    /// [`AuthError::Unauthorized`] if the login has ended, [`AuthError::UsernameTaken`],
+    /// [`AuthError::UsernameLength`], and [`AuthError::Invalid`] if it is not acceptable or
+    /// reserved, or is removed although it is
     /// [required](AccountsConfig::username_required) or the user has no email.
     pub async fn change_username(
         &self,
-        user_id: &str,
+        user: &CurrentUser,
         username: Option<&str>,
-    ) -> Result<bool, AuthError> {
-        let username = username.map(validation::normalize);
-        if let Some(username) = &username {
-            validation::check_username(username, &self.inner.config)?;
-            validation::check_reserved(username, &self.inner.config)?;
-        } else {
-            if self.inner.config.username_required {
-                return Err(AuthError::Invalid("username is required"));
-            }
-            match self.inner.users.find_by_id(user_id).await? {
-                Some(user) if user.email.is_none() => {
-                    return Err(AuthError::Invalid("username or email is required"));
-                }
-                Some(_) => {}
-                None => return Ok(false),
-            }
+    ) -> Result<(), AuthError> {
+        let (user, _) = self.open_login(user).await?;
+        if let Some(username) = username {
+            let username = validation::normalize(username);
+            validation::check_reserved(&username, &self.inner.config)?;
         }
-        let change = UserChange::Username(username);
-        let changed = self.inner.users.update(user_id, change).await;
-        changed.map_err(|e| match e {
-            StoreError::DuplicateUsername => AuthError::UsernameTaken,
-            other => other.into(),
-        })
+        if self.as_system().change_username(&user.id, username).await? {
+            Ok(())
+        } else {
+            Err(AuthError::Unauthorized("user no longer exists"))
+        }
     }
 
     /// Ends the login that `user` is using.
@@ -592,9 +526,11 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use super::*;
-    use crate::accounts::test_utils::{PASSWORD, TestUsers, accounts, registration, stored_user};
+    use crate::accounts::test_utils::{
+        PASSWORD, TestUsers, accounts, builder, registration, session, stored_user,
+    };
     use crate::generate_secret;
-    use crate::{AuthService, LoginLimits, MemorySessions, MemoryUsers};
+    use crate::{AuthService, LoginLimits, MemorySessions};
 
     #[actix_web::test]
     async fn registers_and_logs_in() {
@@ -699,8 +635,7 @@ mod tests {
             email_required: false,
             ..Default::default()
         };
-        let accounts =
-            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config);
+        let accounts = builder().with_config(config).build().unwrap();
         let auth = AuthService::new(generate_secret()).unwrap();
         for name in ["ana", "bob"] {
             let user = accounts.register(without_username(name), None).await;
@@ -728,10 +663,9 @@ mod tests {
             username_required: false,
             ..Default::default()
         };
-        let optional =
-            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config);
+        let optional = builder().with_config(config).build().unwrap();
         let ana = optional.register(without_username("ana"), None).await;
-        let ana = ana.unwrap().unwrap().id;
+        let ana = session(&optional, &ana.unwrap().unwrap()).await;
         let bob = registration("bob", PASSWORD);
         optional.register(bob, None).await.unwrap();
 
@@ -740,21 +674,64 @@ mod tests {
             Err(AuthError::UsernameTaken)
         ));
         assert!(optional.change_username(&ana, Some("a b")).await.is_err());
-        assert!(optional.change_username(&ana, Some("Ana")).await.unwrap());
+        optional.change_username(&ana, Some("Ana")).await.unwrap();
         assert!(optional.login("ana", PASSWORD, None).await.is_ok());
-        assert!(optional.change_username(&ana, None).await.unwrap());
+        optional.change_username(&ana, None).await.unwrap();
         assert!(optional.login("ana", PASSWORD, None).await.is_err());
+        let system = optional.as_system();
         for name in [Some("eva"), None] {
-            assert!(!optional.change_username("nobody", name).await.unwrap());
+            assert!(!system.change_username("nobody", name).await.unwrap());
         }
 
         // Nobody may end up without any name to log in with.
-        let user = stored_user(&optional).await;
-        assert!(optional.change_username(&user.id, None).await.is_err());
+        let user = session(&optional, &stored_user(&optional).await).await;
+        assert!(optional.change_username(&user, None).await.is_err());
+        assert!(system.change_username(&user.id, None).await.is_err());
         let required = accounts();
         let user = required.register(registration("ana", PASSWORD), None).await;
-        let id = user.unwrap().unwrap().id;
-        assert!(required.change_username(&id, None).await.is_err());
+        let user = session(&required, &user.unwrap().unwrap()).await;
+        assert!(required.change_username(&user, None).await.is_err());
+    }
+
+    /// An access token still works for some minutes after a logout or a block.
+    #[actix_web::test]
+    async fn old_tokens_cannot_change_a_username() {
+        let config = AccountsConfig {
+            reserved_usernames: vec!["Support"],
+            ..Default::default()
+        };
+        let accounts = builder().with_config(config).build().unwrap();
+        let auth = AuthService::new(generate_secret()).unwrap();
+        let user = stored_user(&accounts).await;
+        let login = async || {
+            let tokens = accounts.issue_tokens(&auth, &user).await.unwrap();
+            CurrentUser::from(auth.verify_access_token(&tokens.access_token).unwrap())
+        };
+        let system = accounts.as_system();
+
+        let ana = login().await;
+        accounts.change_username(&ana, Some("eva")).await.unwrap();
+        accounts.logout(&ana).await.unwrap();
+        let ended = accounts.change_username(&ana, Some("ana")).await;
+        assert!(matches!(ended, Err(AuthError::Unauthorized(_))));
+
+        let ana = login().await;
+        system.block(&ana.id, None, None).await.unwrap();
+        assert!(accounts.change_username(&ana, Some("ana")).await.is_err());
+        system.unblock(&ana.id).await.unwrap();
+        let name = accounts.find_user_by_id(&ana.id).await.unwrap().unwrap();
+        assert_eq!(name.username.as_deref(), Some("eva"));
+
+        // Only the app itself gives a reserved name.
+        let ana = login().await;
+        let reserved = accounts.change_username(&ana, Some(" SUPPORT ")).await;
+        assert!(matches!(reserved, Err(AuthError::Invalid(_))));
+        assert!(
+            system
+                .change_username(&ana.id, Some("support"))
+                .await
+                .unwrap()
+        );
     }
 
     #[actix_web::test]
@@ -850,7 +827,8 @@ mod tests {
     #[actix_web::test]
     async fn nobody_stays_logged_in_if_something_stops_halfway() {
         let users = Arc::new(TestUsers::default());
-        let accounts = Accounts::new(users.clone(), MemorySessions::default());
+        let accounts = Accounts::builder(users.clone(), MemorySessions::default());
+        let accounts = accounts.build().unwrap();
         let user = accounts.register(registration("ana", PASSWORD), None).await;
         let user = user.unwrap().unwrap();
         let ttl = Duration::from_secs(60);
@@ -882,8 +860,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let accounts =
-            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config);
+        let accounts = builder().with_config(config).build().unwrap();
         assert!(accounts.login("ana", "wrong", None).await.is_err());
         assert!(matches!(
             accounts.login("ana", "wrong", None).await,
@@ -901,8 +878,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let accounts =
-            Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config);
+        let accounts = builder().with_config(config).build().unwrap();
         let ana = registration("ana", PASSWORD);
         accounts.register(ana, None).await.unwrap();
         let ip = |last| Some(IpAddr::from([1, 2, 3, last]));

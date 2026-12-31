@@ -45,10 +45,7 @@ async fn change_username(
     user: CurrentUser,
     form: web::Json<UsernameForm>,
 ) -> Answer {
-    auth.accounts.open_login(&user).await?;
-    let changed = auth
-        .accounts
-        .change_username(&user.id, Some(&form.username));
+    let changed = auth.accounts.change_username(&user, Some(&form.username));
     changed.await?;
     let user = find(&auth, &user).await?;
     Ok(HttpResponse::Ok().json(auth.describe(&user).await?))

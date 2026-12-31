@@ -10,7 +10,7 @@ If your app has no groups, companies or workspaces, you do not need this.
 List every role that any team can use:
 
 ```rust
-use smith_auth::{Accounts, MemoryTeams, Permission, Role};
+use smith_auth::{AccountsBuilder, MemoryTeams, Permission, Role};
 
 const EDIT_POSTS: Permission = Permission::new("edit_posts");
 const EDIT_IMAGES: Permission = Permission::new("edit_images");
@@ -18,7 +18,7 @@ const EDIT_IMAGES: Permission = Permission::new("edit_images");
 const EDITOR: Role = Role::new("editor").can(&[EDIT_POSTS]);
 const DESIGNER: Role = Role::new("designer").can(&[EDIT_IMAGES]);
 
-fn set_up(accounts: Accounts) -> Accounts {
+fn set_up(accounts: AccountsBuilder) -> AccountsBuilder {
     accounts.with_teams(MemoryTeams::default(), &[EDITOR, DESIGNER])
 }
 ```

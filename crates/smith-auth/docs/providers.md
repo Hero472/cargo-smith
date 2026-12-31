@@ -12,15 +12,15 @@ Users click "Log in with Google", and need no password in your app.
 3. Add them:
 
 ```rust
-use smith_auth::{Accounts, AuthError, GitHub, Google, MemoryIdentities};
+use smith_auth::{AccountsBuilder, AuthError, GitHub, Google, MemoryIdentities};
 
-fn set_up(accounts: Accounts, google: &str, github: &str) -> Result<Accounts, AuthError> {
+fn set_up(accounts: AccountsBuilder, google: &str, github: &str) -> Result<AccountsBuilder, AuthError> {
     let google = Google::new("id", google, "https://example.com/auth/google/callback")?;
     let github = GitHub::new("id", github, "https://example.com/auth/github/callback")?;
-    accounts.with_providers(
+    Ok(accounts.with_providers(
         MemoryIdentities::default(),
         vec![Box::new(google), Box::new(github)],
-    )
+    ))
 }
 ```
 

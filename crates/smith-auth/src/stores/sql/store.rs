@@ -17,7 +17,7 @@ const SCHEMA: &str = include_str!("schema.sql");
 /// let pool = SqlitePool::connect("sqlite://app.db?mode=rwc").await?;
 /// let store = SqlStore::sqlite(pool).await?;
 ///
-/// let accounts = Accounts::new(store.clone(), store.clone()).with_email(store, mailer);
+/// let accounts = Accounts::builder(store.clone(), store.clone()).with_email(store, mailer).build()?;
 /// # Ok(())
 /// # }
 /// ```

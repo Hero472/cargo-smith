@@ -5,9 +5,9 @@
 //!   It works with any database through [`UserStore`] and [`SessionStore`].
 //!   `SqlStore` is ready for PostgreSQL, SQLite and Turso, with the feature `postgres`,
 //!   `sqlite` or `turso`.
-//! * [`Accounts::with_providers`] lets users log in with Google, GitHub, Discord or
+//! * [`with_providers`](crate::AccountsBuilder::with_providers) lets users log in with Google, GitHub, Discord or
 //!   another [`Provider`]. The three need the feature `oauth`.
-//! * [`Accounts::with_two_factor`] asks users who want it for a code from their phone too.
+//! * [`with_two_factor`](crate::AccountsBuilder::with_two_factor) asks users who want it for a code from their phone too.
 //! * [`AppMailer`] writes the emails for all of this. Change them with [`Emails`], their look
 //!   with a [`Theme`], and write your own with [`EmailBuilder`]. `SmtpSender` and `MicrosoftSender` send them, with the feature `smtp` or
 //!   `microsoft`, or any other service through [`SendEmail`].
@@ -62,7 +62,6 @@ pub mod teams;
 pub mod two_factor;
 
 // Accounts
-pub use accounts::Accounts;
 pub use accounts::acting_as::ActingAs;
 pub use accounts::as_system::AsSystem;
 pub use accounts::config::AccountsConfig;
@@ -74,6 +73,7 @@ pub use accounts::registration::Registration;
 pub use accounts::times::Times;
 pub use accounts::token_data::TokenData;
 pub use accounts::user_data::UserData;
+pub use accounts::{Accounts, AccountsBuilder};
 
 // Emails
 pub use emails::builder::EmailBuilder;

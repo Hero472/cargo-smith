@@ -94,8 +94,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("set GITHUB_ID and GITHUB_SECRET, or GOOGLE_ID and GOOGLE_SECRET".into());
     }
     let names: Vec<_> = providers.iter().map(|p| p.kind().as_str()).collect();
-    let accounts = Accounts::new(MemoryUsers::default(), MemorySessions::default())
-        .with_providers(MemoryIdentities::default(), providers)?;
+    let accounts = Accounts::builder(MemoryUsers::default(), MemorySessions::default())
+        .with_providers(MemoryIdentities::default(), providers)
+        .build()?;
     // Without HTTPS, only for this example on your computer.
     let sessions = SessionConfig {
         secure: false,

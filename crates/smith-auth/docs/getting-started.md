@@ -25,7 +25,7 @@ async fn my_notes(user: CurrentUser) -> String {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Signs the tokens. A real app uses `AuthService::from_env()`, so that it stays the same.
     let tokens = AuthService::new(generate_secret())?;
-    let accounts = Accounts::new(MemoryUsers::default(), MemorySessions::default());
+    let accounts = Accounts::builder(MemoryUsers::default(), MemorySessions::default()).build()?;
     let auth = AuthRoutes::tokens(accounts, tokens);
 
     let server = HttpServer::new(move || {

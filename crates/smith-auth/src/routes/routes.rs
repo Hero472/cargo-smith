@@ -96,7 +96,7 @@ impl AuthRoutes {
         self
     }
 
-    /// The page that users come back to after a [provider](Accounts::with_providers), with
+    /// The page that users come back to after a [provider](crate::AccountsBuilder::with_providers), with
     /// cookies. `/` by default. What happened is added to it, such as
     /// `/#status=logged_in`.
     ///
@@ -122,7 +122,7 @@ impl AuthRoutes {
     /// 1. `email_not_verified`, unless
     ///    [`verified_email_only`](crate::AccountsConfig::verified_email_only) is off.
     /// 2. `two_factor_needed`, if their role
-    ///    [requires it](crate::Accounts::require_two_factor_for).
+    ///    [requires it](crate::AccountsBuilder::require_two_factor_for).
     /// 3. `profile_needed`, if your [`UserData`](crate::UserData) requires something.
     pub fn login_required(&self) -> LoginRequired {
         LoginRequired::new(self)

@@ -4,6 +4,7 @@
 pub mod accounts;
 pub mod acting_as;
 pub mod as_system;
+mod builder;
 pub mod config;
 pub mod cookie;
 mod email;
@@ -24,6 +25,7 @@ pub mod user_data;
 mod validation;
 
 pub use accounts::Accounts;
+pub use builder::AccountsBuilder;
 
 #[cfg(test)]
 pub(crate) mod test_utils {
@@ -34,8 +36,8 @@ pub(crate) mod test_utils {
     use actix_web::rt;
     use async_trait::async_trait;
 
-    use super::Accounts;
     use super::mailer::{Email, MailError, Mailer, Message};
+    use super::{Accounts, AccountsBuilder};
     use crate::common::lock;
     use crate::{
         CurrentUser, MemorySessions, MemoryUsers, NewUser, Registration, Role, StoreError,
@@ -151,7 +153,20 @@ pub(crate) mod test_utils {
     }
 
     pub fn accounts() -> Accounts {
-        Accounts::new(MemoryUsers::default(), MemorySessions::default())
+        builder().build().unwrap()
+    }
+
+    /// To turn on more than [`accounts`] has.
+    pub fn builder() -> AccountsBuilder {
+        Accounts::builder(MemoryUsers::default(), MemorySessions::default())
+    }
+
+    /// The same users and logins, as before the app sent emails.
+    pub fn without_email(accounts: &Accounts) -> Accounts {
+        Accounts {
+            email: None,
+            ..accounts.clone()
+        }
     }
 
     pub fn registration(username: &str, password: &str) -> Registration {

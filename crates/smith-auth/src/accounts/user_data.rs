@@ -10,7 +10,7 @@ use crate::stores::UserRecord;
 use crate::{AuthError, CurrentUser};
 
 /// Asks users for your own data when they register, such as their company, and keeps it in
-/// your own table. Turn it on with [`Accounts::with_user_data`].
+/// your own table. Turn it on with [`with_user_data`](crate::AccountsBuilder::with_user_data).
 ///
 /// ```
 /// use serde::{Deserialize, Serialize};
@@ -162,7 +162,7 @@ impl Accounts {
     }
 
     /// What the user sent, or `None` without it or without
-    /// [`with_user_data`](Self::with_user_data).
+    /// [`with_user_data`](crate::AccountsBuilder::with_user_data).
     pub(crate) async fn load_profile(&self, user: &UserRecord) -> Result<Option<Value>, AuthError> {
         match &self.user_data {
             Some(profiles) => profiles.load(user).await,

@@ -64,47 +64,14 @@ pub(crate) struct ProviderSettings {
 }
 
 impl ProviderSettings {
-    pub(super) fn find(&self, name: &str) -> Option<&dyn Provider> {
-        let mut providers = self.providers.iter();
-        let found = providers.find(|provider| provider.kind().as_str() == name);
-        found.map(|provider| &**provider)
-    }
-
-    pub(super) fn get(&self, kind: ProviderKind) -> Result<&dyn Provider, AuthError> {
-        self.find(kind.as_str())
-            .ok_or(AuthError::NotFound("unknown provider"))
-    }
-}
-
-impl Accounts {
-    /// Lets users log in with other providers. Without one, there is nothing to set up.
-    ///
-    /// ```
-    /// # #[cfg(feature = "oauth")]
-    /// # fn example(accounts: smith_auth::Accounts, secret: &str) -> Result<(), smith_auth::AuthError> {
-    /// use smith_auth::{GitHub, Google, MemoryIdentities};
-    ///
-    /// let google = Google::new("id", secret, "https://api.example.com/auth/google/callback")?;
-    /// let github = GitHub::new("id", secret, "https://api.example.com/auth/github/callback")?;
-    /// let accounts = accounts.with_providers(
-    ///     MemoryIdentities::default(),
-    ///     vec![Box::new(google), Box::new(github)],
-    /// )?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    ///
-    /// # Errors
-    /// [`AuthError::Internal`] if two providers have the same name or return address, or
-    /// an address does not use HTTPS. Only `localhost` may do without.
-    pub fn with_providers(
-        mut self,
+    /// Like [`AccountsBuilder::with_providers`](crate::AccountsBuilder::with_providers).
+    pub(crate) fn new(
         store: impl IdentityStore,
         providers: Vec<Box<dyn Provider>>,
     ) -> Result<Self, AuthError> {
         for (i, provider) in providers.iter().enumerate() {
             let (name, address) = (provider.kind().as_str(), provider.return_url());
-            let problem = |text: &str| Err(AuthError::Internal(format!("{name}: {text}")));
+            let problem = |text: &str| Err(AuthError::setup(format!("{name}: {text}")));
             let valid = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
             if name.is_empty() || !name.chars().all(valid) {
                 return problem("a name can have lowercase letters, digits and `-`");
@@ -122,14 +89,26 @@ impl Accounts {
                 }
             }
         }
-        self.providers = Some(std::sync::Arc::new(ProviderSettings {
+        Ok(Self {
             store: Box::new(store),
             providers,
-        }));
-        Ok(self)
+        })
     }
 
-    /// The providers from [`with_providers`](Self::with_providers), for example to show a
+    pub(super) fn find(&self, name: &str) -> Option<&dyn Provider> {
+        let mut providers = self.providers.iter();
+        let found = providers.find(|provider| provider.kind().as_str() == name);
+        found.map(|provider| &**provider)
+    }
+
+    pub(super) fn get(&self, kind: ProviderKind) -> Result<&dyn Provider, AuthError> {
+        self.find(kind.as_str())
+            .ok_or(AuthError::NotFound("unknown provider"))
+    }
+}
+
+impl Accounts {
+    /// The providers from [`with_providers`](crate::AccountsBuilder::with_providers), for example to show a
     /// button for each. Empty without them.
     pub fn available_providers(&self) -> Vec<ProviderKind> {
         let providers = self.providers.iter().flat_map(|s| &s.providers);
@@ -171,7 +150,7 @@ pub(super) fn is_local(address: &str) -> bool {
 mod tests {
     use super::*;
     use crate::MemoryIdentities;
-    use crate::accounts::test_utils::accounts;
+    use crate::accounts::test_utils::builder;
     use crate::providers::test_utils::FakeProvider;
 
     #[test]
@@ -182,7 +161,9 @@ mod tests {
                 .iter()
                 .map(|(kind, url)| Box::new(FakeProvider::new(*kind, url)) as Box<dyn Provider>);
             let providers = providers.collect();
-            let result = accounts().with_providers(MemoryIdentities::default(), providers);
+            let result = builder()
+                .with_providers(MemoryIdentities::default(), providers)
+                .build();
             result.is_ok()
         };
         let (a, b) = ("https://x.test/a", "https://x.test/b");

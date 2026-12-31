@@ -165,9 +165,10 @@ cargo-smith = { version = "0.5", default-features = false, features = ["oauth"] 
 This library adds the MongoDB stores:
 
 ```rust
-let accounts = Accounts::new(MongoUsers::new(&db).await?, MongoSessions::new(&db).await?)
-    .with_email(MongoVerifications::new(&db).await?, my_mailer)   // optional
-    .with_teams(MongoTeams::new(&db).await?, &[EDITOR, DESIGNER]); // optional
+let accounts = Accounts::builder(MongoUsers::new(&db).await?, MongoSessions::new(&db).await?)
+    .with_email(MongoVerifications::new(&db).await?, my_mailer)    // optional
+    .with_teams(MongoTeams::new(&db).await?, &[EDITOR, DESIGNER]) // optional
+    .build()?;
 ```
 
 For [two-factor login](crates/smith-auth/docs/two-factor.md), pass a `MongoTwoFactor` to `with_two_factor`.

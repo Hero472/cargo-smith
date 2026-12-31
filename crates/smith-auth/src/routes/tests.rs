@@ -8,11 +8,12 @@ use serde_json::{Value, json};
 
 use super::AuthRoutes;
 use crate::accounts::test_utils::{EMAIL, Inbox, PASSWORD, accounts};
-use crate::providers::test_utils::setup_with;
+use crate::providers::test_utils::setup_builder;
 use crate::two_factor::code_of_now;
 use crate::{
-    Accounts, AccountsConfig, AuthService, CurrentUser, MemoryTwoFactor, MemoryVerifications,
-    Message, Permission, RequestLimits, RequirePermission, Role, SessionConfig, generate_secret,
+    Accounts, AccountsBuilder, AccountsConfig, AuthService, CurrentUser, MemoryTwoFactor,
+    MemoryUsers, MemoryVerifications, Message, Permission, RequestLimits, RequirePermission, Role,
+    SessionConfig, generate_secret,
 };
 
 mod personalization;
@@ -21,11 +22,16 @@ const NEW: &str = "battery staple";
 
 /// With everything turned on.
 fn everything(config: AccountsConfig) -> (Accounts, Inbox) {
+    let (accounts, inbox) = everything_and(config);
+    (accounts.build().unwrap(), inbox)
+}
+
+/// To turn on what only some tests need.
+fn everything_and(config: AccountsConfig) -> (AccountsBuilder, Inbox) {
     let inbox = Inbox::default();
-    let accounts = setup_with(config)
+    let accounts = setup_builder(MemoryUsers::default(), config)
         .with_email(MemoryVerifications::default(), inbox.clone())
-        .with_two_factor(MemoryTwoFactor::default(), "My App", &generate_secret())
-        .unwrap();
+        .with_two_factor(MemoryTwoFactor::default(), "My App", &generate_secret());
     (accounts, inbox)
 }
 

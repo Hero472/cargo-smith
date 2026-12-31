@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::{Permission, Role};
+use crate::AuthError;
 
 /// The roles of an app, the built-in ones included.
 ///
@@ -12,20 +13,23 @@ use super::{Permission, Role};
 pub struct RoleSet(Arc<[Role]>);
 
 impl RoleSet {
-    /// # Panics
+    /// # Errors
     /// If two roles have the same name, or one is [`Role::LEADER`].
-    pub fn new(custom: &[Role]) -> Self {
+    pub fn new(custom: &[Role]) -> Result<Self, AuthError> {
         let mut roles = vec![Role::SUPER_ADMIN, Role::ADMIN, Role::USER];
         for role in custom {
-            assert!(*role != Role::LEADER, "`leader` is a role of teams");
-            assert!(
-                !roles.contains(role),
-                "the role `{}` is defined twice",
-                role.as_str()
-            );
+            if *role == Role::LEADER {
+                return Err(AuthError::setup("`leader` is a role of teams"));
+            }
+            if roles.contains(role) {
+                let name = role.as_str();
+                return Err(AuthError::setup(format!(
+                    "the role `{name}` is defined twice"
+                )));
+            }
             roles.push(*role);
         }
-        Self(roles.into())
+        Ok(Self(roles.into()))
     }
 
     pub fn find(&self, name: &str) -> Option<Role> {
@@ -85,7 +89,7 @@ mod tests {
     const OTHER: Role = Role::new("other");
 
     fn roles() -> RoleSet {
-        RoleSet::new(&[EDITOR, DEVELOPER, LEAD, HELPER, OTHER])
+        RoleSet::new(&[EDITOR, DEVELOPER, LEAD, HELPER, OTHER]).unwrap()
     }
 
     #[test]
@@ -152,8 +156,8 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "defined twice")]
     fn names_are_unique() {
-        RoleSet::new(&[EDITOR, Role::new("editor")]);
+        let twice = RoleSet::new(&[EDITOR, Role::new("editor")]).err().unwrap();
+        assert!(twice.to_string().contains("defined twice"), "{twice}");
     }
 }

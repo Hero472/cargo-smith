@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::{Permission, Role};
+use crate::{AuthError, Permission, Role};
 
 /// Why someone may change a team.
 pub enum Authority {
@@ -17,24 +17,25 @@ pub enum Authority {
 pub struct TeamRoles(Arc<[Role]>);
 
 impl TeamRoles {
-    /// # Panics
+    /// # Errors
     /// If two roles have the same name, or one is a built-in role of the app.
-    pub fn new(custom: &[Role]) -> Self {
+    pub fn new(custom: &[Role]) -> Result<Self, AuthError> {
         let mut roles = vec![Role::LEADER];
         for role in custom {
-            assert!(
-                ![Role::SUPER_ADMIN, Role::ADMIN, Role::USER].contains(role),
-                "`{}` is a role of the app and not of a team",
-                role.as_str()
-            );
-            assert!(
-                !roles.contains(role),
-                "the team role `{}` is defined twice",
-                role.as_str()
-            );
+            let name = role.as_str();
+            if [Role::SUPER_ADMIN, Role::ADMIN, Role::USER].contains(role) {
+                return Err(AuthError::setup(format!(
+                    "`{name}` is a role of the app and not of a team"
+                )));
+            }
+            if roles.contains(role) {
+                return Err(AuthError::setup(format!(
+                    "the team role `{name}` is defined twice"
+                )));
+            }
             roles.push(*role);
         }
-        Self(roles.into())
+        Ok(Self(roles.into()))
     }
 
     pub fn find(&self, name: &str) -> Option<Role> {
@@ -93,7 +94,7 @@ mod tests {
 
     #[test]
     fn power_follows_the_hierarchy() {
-        let roles = TeamRoles::new(&[EDITOR, DESIGNER, DEPUTY]);
+        let roles = TeamRoles::new(&[EDITOR, DESIGNER, DEPUTY]).unwrap();
         let member = |role: &str| Authority::Member(role.into());
         // Each role, all it has power over, and all it can give
         let expected: [(_, &[&str], &[Role]); 5] = [
@@ -125,8 +126,8 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "role of the app")]
     fn app_roles_are_not_team_roles() {
-        TeamRoles::new(&[Role::ADMIN]);
+        let admin = TeamRoles::new(&[Role::ADMIN]).err().unwrap();
+        assert!(admin.to_string().contains("role of the app"), "{admin}");
     }
 }

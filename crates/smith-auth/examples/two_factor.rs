@@ -151,8 +151,9 @@ async fn off(user: CurrentUser, form: web::Form<Form>, accounts: web::Data<Accou
 #[actix_web::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // In your app, read the key from the environment. It must stay the same.
-    let accounts = Accounts::new(MemoryUsers::default(), MemorySessions::default())
-        .with_two_factor(MemoryTwoFactor::default(), "Smith Auth", &generate_secret())?;
+    let accounts = Accounts::builder(MemoryUsers::default(), MemorySessions::default())
+        .with_two_factor(MemoryTwoFactor::default(), "Smith Auth", &generate_secret())
+        .build()?;
     let ana = Registration {
         username: Some("ana".into()),
         email: Some("ana@example.com".into()),

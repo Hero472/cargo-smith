@@ -9,11 +9,11 @@ Try it with your own phone first: `cargo run -p smith-auth --example two_factor`
 ## Set up
 
 ```rust
-use smith_auth::{Accounts, AuthError, MemoryTwoFactor};
+use smith_auth::{AccountsBuilder, MemoryTwoFactor};
 
 /// The key has at least 32 bytes. Create it once with `openssl rand -hex 32`, and keep it with
 /// your other secrets. If it changes, only recovery codes still work.
-fn set_up(accounts: Accounts, key: &str) -> Result<Accounts, AuthError> {
+fn set_up(accounts: AccountsBuilder, key: &str) -> AccountsBuilder {
     accounts.with_two_factor(MemoryTwoFactor::default(), "My App", key)
 }
 ```

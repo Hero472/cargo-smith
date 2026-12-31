@@ -170,8 +170,8 @@ fn has_power_over(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts::test_utils::user_with_role;
-    use crate::{AccountsConfig, MemorySessions, MemoryTeams, MemoryUsers, Team};
+    use crate::accounts::test_utils::{builder, user_with_role};
+    use crate::{AccountsConfig, MemoryTeams, Team};
 
     const EDIT: Permission = Permission::new("edit");
     const DRAW: Permission = Permission::new("draw");
@@ -183,10 +183,14 @@ mod tests {
         .manages(&[EDITOR, DEVELOPER, DESIGNER]);
 
     fn with_config(config: AccountsConfig) -> Accounts {
-        Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config).with_teams(
-            MemoryTeams::default(),
-            &[EDITOR, DEVELOPER, DESIGNER, DEPUTY],
-        )
+        builder()
+            .with_config(config)
+            .with_teams(
+                MemoryTeams::default(),
+                &[EDITOR, DEVELOPER, DESIGNER, DEPUTY],
+            )
+            .build()
+            .unwrap()
     }
 
     async fn user(accounts: &Accounts, name: &str, role: Role) -> CurrentUser {

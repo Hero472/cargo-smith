@@ -56,7 +56,7 @@ Every function is described on [docs.rs](https://docs.rs/smith-auth).
 
 ## Everything in one place
 
-`accounts` is an `Accounts`, and `user` the `CurrentUser` of a request.
+`accounts` is an `Accounts` from `Accounts::builder(users, sessions).build()?`, and `user` the `CurrentUser` of a request.
 
 | | |
 |---|---|
@@ -69,8 +69,8 @@ Every function is described on [docs.rs](https://docs.rs/smith-auth).
 | May they do this? | `user.require(PERMISSION)?`, or `accounts.require_now(&user, PERMISSION)` for the latest |
 | Someone acts on another user | `accounts.acting_as(&user).block(...)`, `delete_user`, `change_role`, `create_user`, `invite` |
 | The app acts by itself | `accounts.as_system()`, the same without checks |
-| My own data about users | `accounts.with_user_data(...)` |
-| Know when something happens | `accounts.with_events(...)` |
+| My own data about users | `.with_user_data(...)`, before `.build()?` |
+| Know when something happens | `.with_events(...)`, before `.build()?` |
 | Teams | `accounts.teams().member(&team_id, &user)`, then `member.require(PERMISSION)?` |
 
 ## Databases

@@ -23,7 +23,7 @@ impl AsSystem<'_> {
     /// [`AuthError::EmailTaken`], [`AuthError::Invalid`] if the email is not acceptable or
     /// was invited with another role, [`AuthError::TooManyAttempts`] within a minute of the
     /// last link or after 5 that still work, and [`AuthError::EmailNotConfigured`] without
-    /// [`with_email`](Accounts::with_email).
+    /// [`with_email`](crate::AccountsBuilder::with_email).
     pub async fn invite(self, email: &str, role: Role) -> Result<UserRecord, AuthError> {
         let accounts = self.0;
         accounts.email_sender()?;

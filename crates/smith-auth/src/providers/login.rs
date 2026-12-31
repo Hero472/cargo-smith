@@ -306,7 +306,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::accounts::test_utils::TestUsers;
+    use crate::accounts::test_utils::{TestUsers, builder};
     use crate::providers::test_utils::{Browser, setup, setup_users, setup_with};
     use crate::{AccountsConfig, MemoryIdentities, Registration};
     use ProviderKind::{GitHub, Google};
@@ -530,7 +530,7 @@ mod tests {
         assert!(matches!(unknown.await, Err(AuthError::NotFound(_))));
         assert_eq!(accounts.find_provider("google").unwrap(), Google);
         assert!(accounts.find_provider("gogle").is_err());
-        let none = accounts.with_providers(MemoryIdentities::default(), vec![]);
-        assert!(none.unwrap().find_provider("google").is_err());
+        let none = builder().with_providers(MemoryIdentities::default(), vec![]);
+        assert!(none.build().unwrap().find_provider("google").is_err());
     }
 }

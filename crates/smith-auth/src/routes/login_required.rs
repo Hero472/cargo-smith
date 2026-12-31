@@ -47,7 +47,7 @@ impl LoginRequired {
     }
 
     /// Also lets users in who still have to turn on
-    /// [two-factor login](crate::Accounts::require_two_factor_for) or to send their
+    /// [two-factor login](crate::AccountsBuilder::require_two_factor_for) or to send their
     /// [profile](crate::UserData).
     pub fn allow_incomplete(mut self) -> Self {
         self.complete_only = false;

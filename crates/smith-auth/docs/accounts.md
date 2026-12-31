@@ -55,8 +55,9 @@ use smith_auth::{
 
 # fn example() -> Result<(), smith_auth::AuthError> {
 let mailer = AppMailer::new(Theme::new("My App"), "https://example.com", PrintEmails)?;
-let accounts = Accounts::new(MemoryUsers::default(), MemorySessions::default())
-    .with_email(MemoryVerifications::default(), mailer);
+let accounts = Accounts::builder(MemoryUsers::default(), MemorySessions::default())
+    .with_email(MemoryVerifications::default(), mailer)
+    .build()?;
 # Ok(())
 # }
 ```
@@ -129,7 +130,7 @@ async fn my_account(accounts: &Accounts, user: &CurrentUser) -> Result<(), AuthE
     accounts
         .change_password(&user.id, "correct horse", "battery staple")
         .await?;
-    accounts.change_username(&user.id, Some("ana_maria")).await?;
+    accounts.change_username(user, Some("ana_maria")).await?;
     accounts.logout(user).await?; // this device
     accounts.logout_everywhere(&user.id).await?;
     accounts.as_system().delete_user(&user.id).await?;
@@ -139,6 +140,8 @@ async fn my_account(accounts: &Accounts, user: &CurrentUser) -> Result<(), AuthE
 
 - If deleting fails halfway, for example because the database is down, the user stays blocked. Call `delete_user`
   again to do the rest. Users cannot do that themselves, as they are logged out, so log the error.
+- To rename someone else, there is `as_system().change_username(id, name)`. It checks nothing, and may give a
+  reserved name.
 - Refer to users by `user.id` in your own data. Usernames can change, and the old one is free for others.
 - `as_system()` checks nothing. Use it for the user's own account, as here, or for what the app does by itself.
   To block or delete **someone else**, see [acting on others](roles.md#acting-on-other-users).
@@ -160,16 +163,18 @@ Usernames are public: `register` always reports a taken one.
 ## Settings
 
 ```rust
-use smith_auth::{Accounts, AccountsConfig, MemorySessions, MemoryUsers};
+use smith_auth::{Accounts, AccountsConfig, AuthError, MemorySessions, MemoryUsers};
 
-fn accounts() -> Accounts {
+fn accounts() -> Result<Accounts, AuthError> {
     let config = AccountsConfig {
         username_required: false, // log in with only an email
         verified_email_required: true,
         min_password_length: 12,
         ..Default::default()
     };
-    Accounts::with_config(MemoryUsers::default(), MemorySessions::default(), config)
+    Accounts::builder(MemoryUsers::default(), MemorySessions::default())
+        .with_config(config)
+        .build()
 }
 ```
 
